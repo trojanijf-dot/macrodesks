@@ -7720,6 +7720,7 @@ function _jrMajBadges(){
 }
 // Versions du GRC mises en ligne (onglet « Mises à jour du GRC »), la plus récente d'abord.
 var GRC_MAJ=[
+  ['2026-11-30','🧮 Devis et factures : une ligne chiffrée avec des sous-lignes « inclus », restée marquée « tâche » sans bandeau, est de nouveau comptée dans le total recalculé. Le contrôle avant PDF ne signale plus un faux écart, et la facture tirée du devis reprend le bon montant.'],
   ['2026-11-27','📝 Rapports : le PDF s’ouvre maintenant dans le GRC, avec un bouton « Enregistrer le PDF ». Le fichier s’appelle « Rapport d’intervention BC N° … » ; avant, l’enregistrer depuis l’onglet du navigateur donnait un nom illisible.'],
   ['2026-11-27','📝 Rapports : à la création, un champ « Nom du client sur le rapport » s’ajoute à côté du site. Les deux sont repris du dernier rapport du même client, pour ne plus avoir le site collé au nom du client. Sur le modèle « Étalonnage », l’en-tête des pages et les certificats suivent les lignes « CLIENT » et « SITE » de la page de garde.'],
   ['2026-11-27','🛠 Devis : la date d’un devis déjà envoyé, accepté ou facturé n’est plus remise à la date du jour quand on ouvre sa fiche. Avant, l’enregistrer (pour saisir le bon de commande reçu, par exemple) le redatait. Seul un devis encore « Brouillon » prend la date du jour ; la date reste modifiable à la main. Aucun montant n’est touché.'],
@@ -26924,7 +26925,18 @@ function _isTaskCarrier(arr, idx){
     if(pr._sec && l._sec && pr._sec!==l._sec) return false;
     if(pr.type==='header' || pr.type==='section_banner') return pr.mode==='task';
   }
-  if(l._isTaskMain) return true;
+  // (=X=) [30/11/2026] MARQUE ORPHELINE SUR UNE LIGNE CHIFFREE. La marque reste collee
+  //       a une ligne quand son bandeau TACHE est supprime ou change de type. Une
+  //       porteuse de tache a son prix DANS ses sous-lignes : une ligne qui a son
+  //       propre prix et dont AUCUNE sous-ligne n'est chiffree n'en est pas une.
+  //       Sans cela le prix de la ligne disparaissait du total recalcule (controle
+  //       avant PDF, facture tiree du devis) alors que le devis la comptait bien.
+  //       Le bandeau en amont garde l'autorite : cette exception ne joue que sans lui.
+  if(l._isTaskMain){
+    var _prixPropre=(Number(l.qte)||0)*(Number(l.pu)||0);
+    var _sousChiffree=l.subLines.some(function(s){return (Number(s.qte)||0)*(Number(s.pu)||0)>0;});
+    return !(_prixPropre>0 && !_sousChiffree);
+  }
   return (Number(l.qte)||0)*(Number(l.pu)||0)===0 &&
          l.subLines.some(function(s){return (Number(s.pu)||0)>0;});
 }
