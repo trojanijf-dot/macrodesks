@@ -62817,17 +62817,48 @@ function ftComposerRef(R,P){
     (M.carac||[]).forEach(function(c){ if(ftSi(c.si,R.codes)&&ftSi(c.sip,codesP)) out.carac.push({k:c.k,v:c.v}); });
     (M.figures||[]).forEach(function(f){ if(ftSi(f.si,R.codes)&&ftSi(f.sip,codesP)) out.figures.push({titre:f.titre,poids:f.poids||0,
       images:(f.images||[]).map(function(n){ return 'ft_images/'+ftChemin(M.id)+'__'+n; })}); });
-    out.legende=String(M.legende||'').replace(/\{\{([^}]+)\}\}/g,function(_,rub){ var x=out.codes.find(function(c){ return ftNorm(c.rub)===ftNorm(rub); }); return x?x.s:'—'; });
+    out.legende=String(M.legende||'').replace(/\{\{([^}]+)\}\}/g,function(_,rub){ var x=out.codes.find(function(c){ return ftNorm(c.rub)===ftNorm(rub); }); return x?String(x.s).replace(/\s*\(\d+ mm\)$/,''):'—'; });
     out.source=M.source||'';
   }
   if(!out.source) out.source='Source constructeur : décomposition de la référence communiquée par le constructeur.';
+  return out;
+}
+// Titre du poste en français, tiré de la bibliothèque : « TRANSMETTEUR … AVEC MANIFOLD … ». Vide si une référence n'a pas de modèle.
+function ftModeleId(id){ return (FT.modeles||[]).find(function(m){ return m.id===id; })||null; }
+function ftTitrePoste(refs){
+  var M=refs.map(function(r){ return ftModeleId(r.modeleId); });
+  if(!M.length||M.some(function(m){ return !m||!m.poste; })) return '';
+  var pr=M.filter(function(m){ return m.role==='principal'; }).map(function(m){ return m.poste; }),
+      ac=M.filter(function(m){ return m.role!=='principal'; }).map(function(m){ return m.poste; });
+  if(!pr.length) return ac.join(' AVEC ');
+  return pr.join(' ET ')+(ac.length?' AVEC '+ac.join(' ET '):'');
+}
+// Récapitulatif : une ligne par repère ; une sonde assemblée au transmetteur sous le même repère tient sur une ligne.
+function ftResume(f){
+  var out=[];
+  (f.postes||[]).forEach(function(P){
+    var refs=P.refs||[],groupes=[];
+    refs.forEach(function(r){ var g=r.repere?groupes.find(function(x){ return x.repere===r.repere; }):null;
+      if(g) g.refs.push(r); else groupes.push({repere:r.repere||'',refs:[r]}); });
+    var aPrincipal=refs.some(function(r){ var m=ftModeleId(r.modeleId); return m&&m.role==='principal'; });
+    groupes.forEach(function(g){
+      var M=g.refs.map(function(r){ return ftModeleId(r.modeleId); }),texte;
+      var ip=M.findIndex(function(m){ return m&&m.role==='principal'; });
+      if(g.refs.length===1){ var m=M[0]; texte=g.refs[0].designation||'';
+        if(m&&m.role==='accessoire'&&m.seul&&aPrincipal) texte+=m.seul; }
+      else if(ip>=0&&M.every(function(m,i){ return i===ip||(m&&m.assemble); })&&M[ip].lie){
+        texte=g.refs.filter(function(r,i){ return i!==ip; }).map(function(r,i){ var k=g.refs.indexOf(r); return (r.designation||'')+M[k].assemble.replace('{lie}',M[ip].lie); }).join(' et ');
+      } else texte=g.refs.map(function(r){ return r.designation||''; }).join(' + ');
+      out.push([P.n,g.repere,texte,g.refs.map(function(r){ return r.ref; }).join('\n')]);
+    });
+  });
   return out;
 }
 function ftComposer(d,arts){
   var dd=rpDuDevis(d,false),postes=ftArticles(arts).map(function(P){
     var refs=P.refs.map(function(R){ return ftComposerRef(R,P); });
     refs.forEach(function(r,i){ var s=P.stock.length===refs.length?P.stock[i]:P.stock.length===1?P.stock[0]:null; if(s&&s.code) r.repere='S/C '+s.code; });
-    var t=''; P.refs.some(function(R){ t=ftTitreDevis(d,R.ref); return !!t; });
+    var t=ftTitrePoste(refs); if(!t) P.refs.some(function(R){ t=ftTitreDevis(d,R.ref); return !!t; });
     return {n:String(P.n),titre:(t||P.titreEm).toUpperCase(),refs:refs};
   });
   return {id:String(d.id),type:'fiche',devisId:d.id,devisRef:dd.ref,client:dd.nom,objet:dd.objet,date:rpAuj(),intro:FT_INTRO,postes:postes,maj:''};
@@ -62844,7 +62875,7 @@ function ftJson(f){
       figures:(r.figures||[]).map(function(g){ return {titre:g.titre,poids:g.poids||0,images:(g.images||[]).map(function(ch){
         var nom='img/'+ch.replace(/^ft_images\//,''); if(!vus[ch]){ vus[ch]=1; fichiers.push({de:ch,dans:nom}); } return nom; })}; }),
       hauteur:r.hauteur||0,legende:r.legende,source:r.source}; }) }; });
-  var resume=[]; (f.postes||[]).forEach(function(P){ (P.refs||[]).forEach(function(r){ resume.push([P.n,r.repere||'',r.designation||'',r.ref]); }); });
+  var resume=ftResume(f);
   var mq=Object.keys(marques);
   return {contenu:{titre:'FICHE TECHNIQUE',devis:f.devisRef,date:f.date,client:f.client,objet:f.objet,intro:f.intro||'',nom_logo:'CALINSTRUM',logo:'logo.png',auteur:CI.nom,
     pied:CI.nom+' — '+CI.tel+' — '+CI.email+' — '+CI.rcs,mention:'Caractéristiques issues de la documentation du constructeur'+(mq.length===1?' '+mq[0]:'')+'.',
