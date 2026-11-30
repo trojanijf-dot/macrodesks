@@ -23651,6 +23651,7 @@ function renderDVPro(){
       rowHtml+='<td style="padding:12px 14px;vertical-align:top;text-align:right;white-space:nowrap" onclick="event.stopPropagation()">'+
         ((typeof _dvBLBtnHtml==='function')?_dvBLBtnHtml(d):'')+
         '<button class="btn btn-ghost btn-sm" onclick="openDV('+d.id+')" title="Éditer" style="padding:5px 8px;border:0.5px solid var(--border)"><i class="ti ti-pencil" style="font-size:12px"></i></button>'+
+        ' <button class="btn btn-ghost btn-sm" onclick="ftOuvrir('+d.id+')" title="Fiche technique : détail des références du devis, avec schémas" style="padding:5px 8px;border:0.5px solid var(--border);font-size:12px">📑</button>'+
         revBtnHtml+
         ' <button class="btn btn-ghost btn-sm" onclick="deleteDV('+d.id+')" title="Supprimer ce devis (annulable via Ctrl+Z)" style="padding:5px 8px;border:0.5px solid rgba(239,68,68,.3);color:#ef4444"><i class="ti ti-trash" style="font-size:12px"></i></button>'+
         '</td>';
@@ -33522,6 +33523,7 @@ function renderDV(){
         ((typeof _dvBLBtnHtml==='function')?_dvBLBtnHtml(x):'')+
         '<button class="btn btn-ghost btn-sm" onclick="prvDV('+x.id+')">👁</button> '+
         '<button class="btn btn-ghost btn-sm" onclick="openDV('+x.id+')">✏️</button> '+
+         '<button class="btn btn-ghost btn-sm" onclick="ftOuvrir('+x.id+')" title="Fiche technique : détail des références du devis, avec schémas">📑</button> '+
         revButton+
         '<button class="btn btn-amber btn-sm" onclick="dv2fa('+x.id+')">→🧾</button> '+
         '<button class="btn btn-red btn-sm" onclick="delDoc(\'devis\','+x.id+')">🗑</button>'+
@@ -33542,6 +33544,7 @@ function renderDV(){
           '<td class="no-print" style="white-space:nowrap">'+
             '<button class="btn btn-ghost btn-sm" onclick="prvDV('+r.id+')">👁</button> '+
             '<button class="btn btn-ghost btn-sm" onclick="openDV('+r.id+')">✏️</button> '+
+             '<button class="btn btn-ghost btn-sm" onclick="ftOuvrir('+r.id+')" title="Fiche technique : détail des références du devis, avec schémas">📑</button> '+
             revBtnOnRev+
             '<button class="btn btn-amber btn-sm" onclick="dv2fa('+r.id+')">→🧾</button> '+
             '<button class="btn btn-red btn-sm" onclick="delDoc(\'devis\','+r.id+')">🗑</button>'+
@@ -62041,14 +62044,14 @@ function rpRendre(){
   var z=document.getElementById('rpRoot'); if(!z) return; var h='<button class="btn btn-ghost btn-sm rp-menu-btn" data-rp="menu">☰ Menu</button>';
   if(RP.err) h+='<div class="rp-err">⚠ '+esc(RP.err)+' <button class="btn btn-ghost btn-sm" data-rp="fermerErr">Fermer</button></div>';
   if(RP.occ) h+='<div class="rp-occ">⏳ '+esc(RP.occ)+'</div>';
-  h+=(RP.vue==='pdf'&&RP.pdf)?rpVuePdf():RP.vue==='nouveau'&&RP.nv?rpVueNouveau():(RP.vue==='rattacher'&&RP.cur&&RP.ra)?rpVueRattacher():RP.vue==='charte'?rpVueCharte():(RP.vue==='fiche'&&RP.cur)?rpVueFiche():rpVueListe();
+  h+=(RP.vue==='pdf'&&RP.pdf)?rpVuePdf():RP.vue==='ft'?ftVue():RP.vue==='nouveau'&&RP.nv?rpVueNouveau():(RP.vue==='rattacher'&&RP.cur&&RP.ra)?rpVueRattacher():RP.vue==='charte'?rpVueCharte():(RP.vue==='fiche'&&RP.cur)?rpVueFiche():rpVueListe();
   z.innerHTML=h; rpImgs();
 }
 function rpBadge(r){ return r.etat==='emis'?'<span class="badge b-sent">Émis</span>':'<span class="badge b-draft">Brouillon</span>'; }
 function rpVueListe(){
   var h='<div class="rp-bar"><input class="form-input" style="max-width:300px" data-rpi="liste.q" placeholder="🔎 Client, n° de BC, devis, objet…" value="'+esc(RP.q)+'">';
   [['tous','Tous'],['brouillon','Brouillons'],['emis','Émis']].forEach(function(c){ h+='<button class="rp-chip'+(RP.filtre===c[0]?' on':'')+'" data-rp="filtre" data-v="'+c[0]+'">'+c[1]+'</button>'; });
-  h+='<span style="flex:1"></span><button class="btn btn-ghost" data-rp="actualiser">↻ Actualiser</button><button class="btn btn-ghost" data-rp="charte">🖼 Logos et cachet</button>'+
+  h+='<span style="flex:1"></span><button class="btn btn-ghost" data-rp="actualiser">↻ Actualiser</button><button class="btn btn-ghost" data-rp="charte">🖼 Logos et cachet</button><button class="btn btn-ghost" data-rp="ftNouveau">📑 Fiche technique d\'un devis</button>'+
      '<button class="btn btn-teal" data-rp="nouveau">＋ Nouveau rapport depuis un devis</button></div>';
   return h+'<div id="rpListe">'+rpListeHtml()+'</div>';
 }
@@ -62246,7 +62249,7 @@ var RPA={
   //   du navigateur proposait un nom de fichier illisible (identifiant interne). Ici « Enregistrer le PDF » donne toujours le bon nom.
   //   Sans lecteur PDF intégré (téléphone) : le fichier est enregistré directement, avec son nom.
   pdfOuvrir:function(){ if(!RP.pdf) return; if(navigator.pdfViewerEnabled===false) return RPA.pdfTelecharger(); RP.pdfRetour=RP.vue==='pdf'?RP.pdfRetour:RP.vue; RP.vue='pdf'; rpRendre(); },
-  pdfFermer:function(){ RP.vue=(RP.pdfRetour==='fiche'&&RP.cur)?'fiche':'liste'; if(RP.vue==='liste') RP.pdf=null; rpRendre(); },
+  pdfFermer:function(){ RP.vue=(RP.pdfRetour==='ft'&&FT.cur)?'ft':(RP.pdfRetour==='fiche'&&RP.cur)?'fiche':'liste'; if(RP.vue==='liste') RP.pdf=null; rpRendre(); },
   pdfImprimer:function(){ var f=document.getElementById('rpPdfVue'); try{ f.contentWindow.focus(); f.contentWindow.print(); }catch(e){ if(RP.pdf) window.open(RP.pdf.url,'_blank'); } },
   pdfTelecharger:function(){ if(!RP.pdf) return; var a=document.createElement('a'); a.href=RP.pdf.url; a.download=RP.pdf.nom; document.body.appendChild(a); a.click(); a.remove(); },
   pdfArchive:async function(ds){ var r=(RP.liste||[]).find(function(x){ return x.id===ds.id; }),b;
@@ -62692,6 +62695,388 @@ Object.assign(RPA,{
   var pg=document.getElementById('page-rapports'); if(!pg) return;
   var f=document.createElement('input'); f.type='file'; f.id='reFileXlsx'; f.accept='.xlsx,.xlsm,.xls'; f.style.display='none'; pg.appendChild(f);
   f.addEventListener('change',function(){ var x=(this.files||[])[0]; this.value=''; reImporter(x); });
+})();
+</script>
+
+<style>
+#page-rapports .ft-t{width:100%;border-collapse:collapse;font-size:11.5px}
+#page-rapports .ft-t th{font-size:9.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);text-align:left;padding:6px 7px;border-bottom:1px solid var(--border)}
+#page-rapports .ft-t td{padding:6px 7px;border-bottom:1px solid rgba(255,255,255,.05);vertical-align:middle}
+#page-rapports .ft-ref{font-family:Consolas,monospace;font-size:11px;word-break:break-all;max-width:230px}
+#page-rapports .ft-code{font-family:Consolas,monospace;font-weight:700;color:var(--teal);white-space:nowrap}
+#page-rapports .ft-b{display:inline-block;border-radius:999px;padding:1px 8px;font-size:10px;font-weight:700;white-space:nowrap}
+#page-rapports .ft-ok{background:rgba(16,185,129,.14);color:var(--green)}
+#page-rapports .ft-av{background:rgba(249,115,22,.14);color:var(--orange)}
+#page-rapports .ft-no{background:rgba(148,163,184,.14);color:var(--muted)}
+#page-rapports .ft-det{background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:10px;margin:4px 0 8px}
+#page-rapports .ft-det h4{margin:10px 0 6px;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+#page-rapports .ft-vig{display:flex;gap:8px;flex-wrap:wrap}
+#page-rapports .ft-vig>div{width:150px;border:1px solid var(--border);border-radius:6px;padding:5px;text-align:center;font-size:10.5px;color:var(--muted)}
+#page-rapports .ft-vig img{width:100%;height:96px;object-fit:contain;background:#fff;border-radius:4px;display:block;margin-bottom:4px}
+</style>
+<input type="file" id="ftFileQuote" accept="application/pdf,.pdf" style="display:none">
+<input type="file" id="ftFileBiblio" accept="application/json,.json" style="display:none">
+<input type="file" id="ftFileDevis" accept="application/pdf,.pdf" style="display:none">
+<script>
+/* ════════════════════════════════════════════════════════════════════════════════════════
+   FICHE TECHNIQUE D'UN DEVIS — troisième document de la section « Rapports » (01/12/2026)
+   Détail de chaque référence du devis, code par code, avec caractéristiques et schémas.
+   - Les codes sont lus dans le devis du fournisseur joint au devis (lecteur existant
+     parseEmersonDescriptifs : aucun prix n'y est lu).
+   - Français, caractéristiques et schémas viennent d'une bibliothèque de modèles tenue dans
+     le stockage en ligne (jamais dans le dépôt). Un code inconnu de la bibliothèque sort tel
+     que le fournisseur l'écrit, et il est signalé à l'écran : rien n'est deviné.
+   - PDF : lib/rapports/moteur_fiche.py (Python + reportlab, dans le navigateur).
+   ⛔ Comme le reste de la section : ne lit que DB.devis, n'écrit RIEN dans DB.
+   Rangement (dossier « _rapports » du stockage en ligne) :
+     ft_fiches/<id du devis>.json   la fiche        ft_pdf/<id du devis>.pdf   le dernier PDF
+     ft_modeles/<id>.json           un modèle       ft_images/<id>__<nom>      ses schémas
+   ════════════════════════════════════════════════════════════════════════════════════════ */
+var FT={cur:null,modeles:null,vue:'fiche',ouvert:{},q:'',timer:null,sale:false,py:null,source:''};
+var FT_MOTEUR_V='1';                                      // à incrémenter si le moteur change
+var FT_INTRO='Détail des références proposées au devis, option par option, et principales caractéristiques d\'après la documentation du constructeur.';
+var FT_UNITES=[['KPA G','kPa relatif',0.01],['KPA A','kPa absolu',0.01],['KPA','kPa',0.01],['MBAR G','mbar relatif',0],['MBAR A','mbar absolu',0],['MBAR','mbar',0],
+  ['BAR G','bar relatif',0],['BAR A','bar absolu',0],['BAR','bar',0],['PSI G','psi relatif',0],['PSIG','psi relatif',0],['PSI A','psi absolu',0],['PSIA','psi absolu',0],['PSI','psi',0],
+  ['DEG C','°C',0],['DEG F','°F',0]];
+
+// ---------- outils ----------
+function ftNorm(s){ return String(s==null?'':s).normalize('NFKD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(); }
+function ftFr(n,dec){ var s=(dec==null?String(n):n.toFixed(dec)).split('.'); s[0]=s[0].replace(/\B(?=(\d{3})+(?!\d))/g,' '); return s.join(','); }
+function ftJour(){ var d=new Date(); return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString(); }
+function ftChemin(id){ return String(id).replace(/[^A-Za-z0-9_-]+/g,'_'); }
+// « 0 to 27579 KPA G » → « 0 à 27 579 kPa relatif (0 à 275,79 bar) ». Unité inconnue : le texte du fournisseur, « to » traduit.
+function ftEtendue(txt){
+  var m=/(-?\d[\d.,]*)\s+to\s+(-?\d[\d.,]*)\s+(.+)$/i.exec(String(txt||'').trim()); if(!m) return '';
+  var a=parseFloat(m[1].replace(/,/g,'')),b=parseFloat(m[2].replace(/,/g,'')),u=m[3].trim().toUpperCase().replace(/\s+/g,' ');
+  if(isNaN(a)||isNaN(b)) return '';
+  for(var i=0;i<FT_UNITES.length;i++){ var U=FT_UNITES[i];
+    if(u===U[0]||u.indexOf(U[0]+' ')===0){ var s=ftFr(a)+' à '+ftFr(b)+' '+U[1];
+      if(U[2]) s+=' ('+ftFr(Math.round(a*U[2]*100)/100)+' à '+ftFr(Math.round(b*U[2]*100)/100)+' bar)';
+      return s; } }
+  return ftFr(a)+' à '+ftFr(b)+' '+m[3].trim();
+}
+// Longueur écrite dans le code (« 0360 », « E060 ») : dixièmes de pouce, ou millimètres si la référence est en unités métriques.
+function ftLongueur(code,codes){
+  var n=String(code).replace(/\D/g,''); if(!n) return '';
+  var metrique=codes.some(function(c){ return ftNorm(c.rub)==='dimension units'&&String(c.code).toUpperCase()==='M'; });
+  if(metrique) return parseInt(n,10)+' mm';
+  var po=parseInt(n,10)/10; return ftFr(po,1)+' pouces ('+Math.round(po*25.4)+' mm)';
+}
+function ftSi(conds,codes){
+  return (conds||[]).every(function(c){ return codes.some(function(x){ return ftNorm(x.rub)===ftNorm(c[0])&&String(x.code).toUpperCase()===String(c[1]).toUpperCase(); }); });
+}
+
+// ---------- lecture : articles du devis fournisseur → postes et références ----------
+// `arts` = résultat de parseEmersonDescriptifs. Aucun champ de prix n'existe dans cette structure.
+function ftArticles(arts){
+  return (arts||[]).map(function(a){
+    var P={n:a.custLine,titreEm:String(a.titre||'').trim(),refs:[],stock:[]},cur=null;
+    (a.blocs||[]).forEach(function(b){
+      if(b.t==='modele'){ cur={ref:String(b.v).trim(),mc:'',lib:'',codes:[],etendue:''}; P.refs.push(cur); return; }
+      if(b.t==='option'){
+        var k=String(b.k||'').trim(),v=String(b.v||'').trim();
+        if(/^stock$/i.test(k)&&/^code\s*:/i.test(v)){ var s=v.replace(/^code\s*:\s*/i,'').split(/\s+-\s+/); P.stock.push({code:s[0].trim(),label:(s[1]||'').trim()}); return; }
+        if(!cur) return;
+        var i=v.indexOf(':'); cur.codes.push({code:k,rub:v.slice(0,i).trim(),val:v.slice(i+1).trim()}); return;
+      }
+      if(!cur) return;
+      if(b.t==='texte'&&!cur.lib&&!cur.codes.length){ var t=String(b.v||'').trim(),p=t.split(/\s+/)[0];
+        if(p&&cur.ref.toUpperCase().indexOf(p.toUpperCase())===0){ cur.mc=p; cur.lib=t.slice(p.length).trim(); } else cur.lib=t; return; }
+      if(b.t==='tag'){ var e=ftEtendue([b.repere,b.etalonnage].join(' ')); if(e) cur.etendue=e; }
+    });
+    P.refs.forEach(function(r){ r.decoupe=(r.mc+r.codes.map(function(c){ return c.code; }).join('')).toUpperCase()===r.ref.replace(/\s+/g,'').toUpperCase(); });
+    return P;
+  }).filter(function(P){ return P.refs.length; });
+}
+function ftModelePour(ref){
+  return (FT.modeles||[]).find(function(m){ try{ return new RegExp(m.reconnait,'i').test(ref); }catch(e){ return false; } })||null;
+}
+// Titre du poste : celui du devis (titre de kit, sinon désignation de la ligne qui porte la référence), sinon celui du fournisseur.
+function ftTitreDevis(d,ref){
+  var L=(d&&d.lines)||{},cle=String(ref).replace(/\s+/g,'').toUpperCase(),res='';
+  Object.keys(L).forEach(function(sec){ var titre='';
+    (L[sec]||[]).forEach(function(l){ if(!l||res) return;
+      if(l.type==='header'){ titre=String(l.desc||'').trim(); return; }
+      if(String(l.ref||'').replace(/\s+/g,'').toUpperCase().indexOf(cle)>=0) res=titre||String(l.designation||'').trim(); }); });
+  return res;
+}
+function ftComposerRef(R,P){
+  var M=ftModelePour(R.ref),codesP=[].concat.apply([],P.refs.map(function(x){ return x.codes; })),out={ref:R.ref,modeleId:M?M.id:'',modele:M?M.nom:'',decoupe:R.decoupe,
+    repere:'',codes:[],carac:[],figures:[],hauteur:M&&M.hauteur||0,legende:'',source:'',titre_suite:M&&M.titre_suite||''};
+  if(R.mc) out.codes.push(M&&M.modele?{code:R.mc,rub:'',r:M.modele.r,s:M.modele.s,o:'bib'}:{code:R.mc,rub:'',r:'Modèle',s:R.lib,o:'four'});
+  R.codes.forEach(function(c){
+    var e=M&&((M.codes||[]).find(function(x){ return ftNorm(x.rub)===ftNorm(c.rub)&&String(x.code).toUpperCase()===c.code.toUpperCase(); })||
+               (M.codes||[]).find(function(x){ return ftNorm(x.rub)===ftNorm(c.rub)&&x.code==='*'; }));
+    var s=e?(e.regle==='longueur'?ftLongueur(c.code,R.codes):e.s):'';
+    out.codes.push(e&&s?{code:c.code,rub:c.rub,r:e.r,s:s,o:'bib'}:{code:c.code,rub:c.rub,r:c.rub,s:c.val,o:'four'});
+  });
+  var des=M&&(((M.designations||[]).find(function(x){ return ftSi(x.si,R.codes); })||{}).texte||M.designation);
+  out.designation=des||R.lib||P.titreEm;
+  if(R.etendue) out.carac.push({k:'Étendue de mesure réglée en usine',v:R.etendue});
+  if(M){
+    (M.carac||[]).forEach(function(c){ if(ftSi(c.si,R.codes)&&ftSi(c.sip,codesP)) out.carac.push({k:c.k,v:c.v}); });
+    (M.figures||[]).forEach(function(f){ if(ftSi(f.si,R.codes)&&ftSi(f.sip,codesP)) out.figures.push({titre:f.titre,poids:f.poids||0,
+      images:(f.images||[]).map(function(n){ return 'ft_images/'+ftChemin(M.id)+'__'+n; })}); });
+    out.legende=String(M.legende||'').replace(/\{\{([^}]+)\}\}/g,function(_,rub){ var x=out.codes.find(function(c){ return ftNorm(c.rub)===ftNorm(rub); }); return x?x.s:'—'; });
+    out.source=M.source||'';
+  }
+  if(!out.source) out.source='Source constructeur : décomposition de la référence communiquée par le constructeur.';
+  return out;
+}
+function ftComposer(d,arts){
+  var dd=rpDuDevis(d,false),postes=ftArticles(arts).map(function(P){
+    var refs=P.refs.map(function(R){ return ftComposerRef(R,P); });
+    refs.forEach(function(r,i){ var s=P.stock.length===refs.length?P.stock[i]:P.stock.length===1?P.stock[0]:null; if(s&&s.code) r.repere='S/C '+s.code; });
+    var t=''; P.refs.some(function(R){ t=ftTitreDevis(d,R.ref); return !!t; });
+    return {n:String(P.n),titre:(t||P.titreEm).toUpperCase(),refs:refs};
+  });
+  return {id:String(d.id),type:'fiche',devisId:d.id,devisRef:dd.ref,client:dd.nom,objet:dd.objet,date:rpAuj(),intro:FT_INTRO,postes:postes,maj:''};
+}
+function ftStats(r){ var c=r.codes||[]; return {n:c.length,fr:c.filter(function(x){ return x.o!=='four'; }).length}; }
+
+// ---------- contenu remis au moteur ----------
+function ftJson(f){
+  var fichiers=[],vus={},marques={};
+  var postes=(f.postes||[]).map(function(P,ip){ return {titre:'POSTE '+P.n+(P.titre?' — '+P.titre:''),refs:(P.refs||[]).map(function(r,ir){
+    var M=(FT.modeles||[]).find(function(m){ return m.id===r.modeleId; }); if(M&&M.marque) marques[M.marque]=1;
+    return {num:P.n+'.'+(ir+1),titre:r.designation,titre_suite:r.titre_suite,repere:r.repere,ref:r.ref,
+      codes:(r.codes||[]).map(function(c){ return [c.code,c.r,c.s]; }),carac:(r.carac||[]).map(function(c){ return [c.k,c.v]; }),
+      figures:(r.figures||[]).map(function(g){ return {titre:g.titre,poids:g.poids||0,images:(g.images||[]).map(function(ch){
+        var nom='img/'+ch.replace(/^ft_images\//,''); if(!vus[ch]){ vus[ch]=1; fichiers.push({de:ch,dans:nom}); } return nom; })}; }),
+      hauteur:r.hauteur||0,legende:r.legende,source:r.source}; }) }; });
+  var resume=[]; (f.postes||[]).forEach(function(P){ (P.refs||[]).forEach(function(r){ resume.push([P.n,r.repere||'',r.designation||'',r.ref]); }); });
+  var mq=Object.keys(marques);
+  return {contenu:{titre:'FICHE TECHNIQUE',devis:f.devisRef,date:f.date,client:f.client,objet:f.objet,intro:f.intro||'',nom_logo:'CALINSTRUM',logo:'logo.png',auteur:CI.nom,
+    pied:CI.nom+' — '+CI.tel+' — '+CI.email+' — '+CI.rcs,mention:'Caractéristiques issues de la documentation du constructeur'+(mq.length===1?' '+mq[0]:'')+'.',
+    resume:resume,postes:postes},fichiers:fichiers};
+}
+
+// ---------- bibliothèque de modèles ----------
+async function ftChargerModeles(force){
+  if(FT.modeles&&!force) return FT.modeles;
+  var noms=(await rpLs('ft_modeles')).filter(function(n){ return /\.json$/.test(n); }),L=[];
+  for(var i=0;i<noms.length;i++){ try{ L.push(await rpLireJson('ft_modeles/'+noms[i])); }catch(e){} }
+  FT.modeles=L.sort(function(a,b){ return String(a.nom).localeCompare(String(b.nom)); }); return L;
+}
+// Fichier de modèles (préparé hors du GRC à partir des fiches produit) : chaque modèle est rangé avec ses images.
+async function ftImporterBiblio(file){
+  if(!file) return; RP.err=''; RP.occ='Import des modèles…'; rpRendre();
+  try{
+    var j=JSON.parse(await file.text()); if(!j||j.format!=='fiche-technique-modeles'||!Array.isArray(j.modeles)) throw new Error('Ce fichier n\'est pas un fichier de modèles de fiche technique.');
+    for(var i=0;i<j.modeles.length;i++){ var m=j.modeles[i]; if(!m||!m.id||!m.reconnait) continue; new RegExp(m.reconnait);
+      var imgs=m.images||{},noms=Object.keys(imgs);
+      for(var k=0;k<noms.length;k++){ var bin=atob(imgs[noms[k]]),u8=new Uint8Array(bin.length); for(var x=0;x<bin.length;x++) u8[x]=bin.charCodeAt(x);
+        var ch='ft_images/'+ftChemin(m.id)+'__'+noms[k]; await rpPut(ch,new Blob([u8],{type:'image/png'}),'image/png'); delete RP.urls[ch]; }
+      var sans={}; Object.keys(m).forEach(function(c){ if(c!=='images') sans[c]=m[c]; }); sans.nbImages=noms.length; sans.importe=new Date().toISOString();
+      await rpPut('ft_modeles/'+ftChemin(m.id)+'.json',new Blob([JSON.stringify(sans)],{type:'application/json'}),'application/json');
+    }
+    await ftChargerModeles(true); rpEtat(j.modeles.length+' modèle'+(j.modeles.length>1?'s':'')+' importé'+(j.modeles.length>1?'s':''));
+  }catch(e){ RP.err='Import impossible : '+((e&&e.message)||e); }
+  RP.occ=''; rpRendre();
+}
+
+// ---------- lecture du devis fournisseur ----------
+// 1. descriptif gardé sur le devis (devis créé par import) ; 2. PDF joint au devis (poste, puis stockage en ligne) ; 3. PDF déposé ici.
+async function ftArticlesDuDevis(d,file){
+  if(file){ FT.source='PDF déposé'; return parseEmersonDescriptifs((await extractEmersonPdf(new Uint8Array(await file.arrayBuffer()))).rawText||''); }
+  if(d.descriptifs&&d.descriptifs.length){ FT.source='descriptif gardé sur le devis'; return d.descriptifs; }
+  var kinds=['quote_emerson','emerson'];
+  for(var i=0;i<kinds.length;i++){
+    var buf=null;
+    try{ var rec=await getDevisPdf(d.id,kinds[i]); if(rec&&rec.blob) buf=await rec.blob.arrayBuffer(); }catch(e){}
+    if(!buf){ try{ var u=await getDevisPdfCloudUrl(d.id,kinds[i]); if(u){ var rep=await fetch(u); if(rep.ok) buf=await rep.arrayBuffer(); } }catch(e){} }
+    if(!buf) continue;
+    try{ var arts=parseEmersonDescriptifs((await extractEmersonPdf(new Uint8Array(buf))).rawText||''); if(arts.length){ FT.source='devis fournisseur joint au devis'; return arts; } }catch(e){}
+  }
+  FT.source=''; return [];
+}
+
+// ---------- ouverture, enregistrement ----------
+async function ftOuvrir(devisId){
+  var d=rpDevis(devisId); if(!d){ alert('Devis introuvable.'); return; }
+  if(RP.sale) await rpSauver();
+  if(!document.getElementById('page-rapports').classList.contains('active')) nav('rapports');
+  RP.err=''; RP.occ='Ouverture de la fiche technique…'; RP.vue='ft'; FT.vue='fiche'; FT.cur=null; FT.ouvert={}; rpRendre();
+  try{
+    await ftChargerModeles();
+    var ch='ft_fiches/'+ftChemin(d.id)+'.json',f=null;
+    try{ f=await rpLireJson(ch); FT.source='fiche enregistrée'; }catch(e){ f=null; }
+    if(!f){ f=ftComposer(d,await ftArticlesDuDevis(d)); FT.sale=f.postes.length>0; }
+    FT.cur=f; if(FT.sale) await ftSauver();
+  }catch(e){ RP.err=(e&&e.message)||String(e); }
+  RP.occ=''; rpRendre();
+}
+async function ftRelire(file){
+  var f=FT.cur,d=f&&rpDevis(f.devisId); if(!d) return;
+  if(f.postes.length&&!confirm('Relire le devis du fournisseur et reprendre la bibliothèque ?\n\nLes corrections faites à la main dans cette fiche (repères, titres, significations) seront remplacées.')) return;
+  RP.err=''; RP.occ='Lecture du devis du fournisseur…'; rpRendre();
+  try{ await ftChargerModeles(true); var n=ftComposer(d,await ftArticlesDuDevis(d,file));
+    if(!n.postes.length) RP.err=file?'Aucune référence détaillée n\'a été trouvée dans ce PDF.':'Aucun devis du fournisseur n\'est joint à ce devis : déposez son PDF.';
+    else{ n.client=f.client||n.client; n.objet=f.objet||n.objet; FT.cur=n; FT.ouvert={}; FT.sale=true; await ftSauver(); }
+  }catch(e){ RP.err=(e&&e.message)||String(e); }
+  RP.occ=''; rpRendre();
+}
+function ftModif(){ if(!FT.cur) return; FT.sale=true; rpEtat('Modification en cours…'); clearTimeout(FT.timer); FT.timer=setTimeout(ftSauver,1500); }
+async function ftSauver(){
+  var f=FT.cur; if(!f||!FT.sale) return; clearTimeout(FT.timer); FT.sale=false; f.maj=new Date().toISOString();
+  try{ await rpPut('ft_fiches/'+ftChemin(f.id)+'.json',new Blob([JSON.stringify(f)],{type:'application/json'}),'application/json'); rpEtat('Fiche enregistrée'); }
+  catch(e){ FT.sale=true; rpEtat('⚠ '+((e&&e.message)||e),true); }
+}
+
+// ---------- PDF ----------
+function ftPy(){
+  if(FT.py) return FT.py;
+  FT.py=(async function(){
+    var py=await rpPy(),base=new URL('lib/rapports/',location.href).href;
+    var noms=['moteur_fiche.py','fonts/Carlito-Regular.ttf','fonts/Carlito-Bold.ttf','fonts/Carlito-Italic.ttf','fonts/Carlito-BoldItalic.ttf'];
+    py.FS.mkdirTree('/rp/fonts');
+    await Promise.all(noms.map(async function(nm){ var rep=await fetch(base+nm+'?v='+FT_MOTEUR_V); if(!rep.ok) throw new Error('Fichier du moteur PDF introuvable : '+nm); py.FS.writeFile('/rp/'+nm,new Uint8Array(await rep.arrayBuffer())); }));
+    await py.runPythonAsync('import moteur_fiche');
+    return py;
+  })();
+  FT.py.catch(function(){ FT.py=null; });
+  return FT.py;
+}
+function ftNomPdf(f){ return ('Fiche technique '+String(f.devisRef||'')).replace(/[\\\/:*?"<>|]+/g,'-').replace(/\s+/g,' ').trim()+'.pdf'; }
+async function ftProduire(){
+  var f=FT.cur; if(!f) return;
+  if(!f.postes.length){ RP.err='La fiche est vide : lisez d\'abord le devis du fournisseur.'; rpRendre(); return; }
+  RP.err=''; RP.pdf=null; RP.occ='Préparation du PDF… (la première fois, comptez une quinzaine de secondes)'; rpRendre();
+  try{
+    FT.sale=true; await ftSauver();
+    var job=ftJson(f),py=await ftPy();
+    py.runPython("import shutil\nshutil.rmtree('/rp/ftjob',ignore_errors=True)"); py.FS.mkdirTree('/rp/ftjob/img');
+    py.FS.writeFile('/rp/ftjob/logo.png',new Uint8Array(await (await fetch(LG_PLACEHOLDER)).arrayBuffer()));
+    for(var i=0;i<job.fichiers.length;i++){ var x=job.fichiers[i],u8;
+      try{ u8=new Uint8Array(await (await fetch(await rpUrl(x.de))).arrayBuffer()); }catch(e){ delete RP.urls[x.de]; throw new Error('Schéma introuvable dans le stockage en ligne : '+x.de); }
+      py.FS.writeFile('/rp/ftjob/'+x.dans,u8); }
+    py.FS.writeFile('/rp/ftjob/contenu.json',JSON.stringify(job.contenu));
+    RP.occ='Mise en page du PDF…'; rpRendre(); await new Promise(function(ok){ setTimeout(ok,60); });
+    await py.runPythonAsync("import json, moteur_fiche as M\nM.render(json.load(open('/rp/ftjob/contenu.json',encoding='utf-8')),'/rp/ftjob/fiche.pdf','/rp/ftjob')");
+    var blob=new Blob([py.FS.readFile('/rp/ftjob/fiche.pdf')],{type:'application/pdf'});
+    FT.pdfBlob=blob; RP.pdf={url:URL.createObjectURL(blob),nom:ftNomPdf(f),archive:false};
+    try{ await rpPut('ft_pdf/'+ftChemin(f.id)+'.pdf',blob,'application/pdf'); RP.pdf.archive=true; f.pdf={le:ftJour()}; FT.sale=true; await ftSauver(); }
+    catch(e){ RP.err='PDF produit, mais non archivé en ligne : '+(e.message||e); }
+    RP.occ=''; RP.pdfRetour='ft'; if(navigator.pdfViewerEnabled===false){ RPA.pdfTelecharger(); rpRendre(); } else { RP.vue='pdf'; rpRendre(); }
+    return;
+  }catch(e){ var m=String((e&&e.message)||e).trim().split('\n'); RP.err='Le PDF n\'a pas pu être produit : '+m[m.length-1]; }
+  RP.occ=''; rpRendre();
+}
+// Un seul fichier pour le client : le PDF du devis (déposé ici) suivi de la fiche.
+async function ftFusionner(file){
+  if(!file||!FT.cur) return; RP.err='';
+  try{
+    if(!FT.pdfBlob){ try{ FT.pdfBlob=await rpGet('ft_pdf/'+ftChemin(FT.cur.id)+'.pdf'); }catch(e){ throw new Error('Produisez d\'abord le PDF de la fiche.'); } }
+    var out=await PDFLib.PDFDocument.create(),srcs=[await file.arrayBuffer(),await FT.pdfBlob.arrayBuffer()];
+    for(var i=0;i<srcs.length;i++){ var s=await PDFLib.PDFDocument.load(srcs[i]); (await out.copyPages(s,s.getPageIndices())).forEach(function(p){ out.addPage(p); }); }
+    var a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([await out.save()],{type:'application/pdf'}));
+    a.download=String(file.name||'Devis.pdf').replace(/\.pdf$/i,'')+' + fiche technique.pdf'; document.body.appendChild(a); a.click(); a.remove();
+    rpEtat('Devis et fiche réunis dans un seul PDF');
+  }catch(e){ RP.err='Fusion impossible : '+((e&&e.message)||e); rpRendre(); }
+}
+
+// ---------- écrans ----------
+function ftVue(){
+  if(FT.vue==='choix') return ftVueChoix();
+  if(FT.vue==='biblio') return ftVueBiblio();
+  var f=FT.cur; if(!f) return '<div class="rp-bar"><button class="btn btn-ghost" data-rp="ftFermer">← Rapports</button></div>';
+  var h='<div class="rp-bar"><button class="btn btn-ghost" data-rp="ftFermer">← Rapports</button><b style="font-size:14px">📑 Fiche technique — Devis '+esc(f.devisRef)+'</b>'+
+    '<span id="rpEtat" class="rp-note" style="margin:0">'+esc(RP.msg||'')+'</span><span style="flex:1"></span>'+
+    '<button class="btn btn-ghost" data-rp="ftBiblio">📚 Bibliothèque</button><button class="btn btn-ghost" data-rp="ftRelire">📥 Relire le devis du fournisseur</button>'+
+    '<button class="btn btn-ghost" data-rp="ftDeposer">📎 Déposer son PDF</button><button class="btn btn-teal" data-rp="ftProduire">📄 Produire le PDF</button></div>';
+  h+='<div class="card"><div class="rp-kv"><span>Client</span><input class="form-input" data-fti="client" value="'+esc(f.client||'')+'"><span>Objet</span><input class="form-input" data-fti="objet" value="'+esc(f.objet||'')+'">'+
+    '<span>Date de la fiche</span><input class="form-input" style="max-width:140px" data-fti="date" value="'+esc(f.date||'')+'"></div></div>';
+  if(!f.postes.length) return h+'<div class="card">Aucune référence lue. Le GRC lit les références dans le devis du fournisseur joint au devis : joignez-le au devis, ou cliquez sur « 📎 Déposer son PDF ».</div>';
+  h+='<div class="card"><table class="ft-t"><tr><th>Poste</th><th>Repère client</th><th>Référence</th><th>Modèle</th><th>Codes</th><th>En français</th><th>Caract.</th><th>Schémas</th><th></th></tr>';
+  f.postes.forEach(function(P,ip){
+    h+='<tr><td colspan="9" style="background:rgba(255,255,255,.03)"><div style="display:flex;gap:8px;align-items:center"><b style="white-space:nowrap">Poste '+esc(P.n)+'</b><input class="form-input" data-fti="poste.titre" data-p="'+ip+'" value="'+esc(P.titre||'')+'"></div></td></tr>';
+    P.refs.forEach(function(r,ir){ var s=ftStats(r),cle=ip+'.'+ir,nf=(r.figures||[]).length,nc=(r.carac||[]).length;
+      h+='<tr><td>'+esc(P.n)+'.'+(ir+1)+'</td><td><input class="form-input" style="width:120px" data-fti="ref.repere" data-p="'+ip+'" data-r="'+ir+'" value="'+esc(r.repere||'')+'"></td>'+
+        '<td class="ft-ref">'+esc(r.ref)+(r.decoupe===false?'<br><span class="ft-b ft-av">découpage à vérifier</span>':'')+'</td>'+
+        '<td>'+(r.modele?esc(r.modele):'<span class="ft-b ft-av">pas dans la bibliothèque</span>')+'</td><td>'+s.n+'</td>'+
+        '<td><span class="ft-b '+(s.fr===s.n?'ft-ok':'ft-av')+'">'+s.fr+' / '+s.n+'</span></td>'+
+        '<td><span class="ft-b '+(nc?'ft-ok':'ft-no')+'">'+nc+'</span></td><td><span class="ft-b '+(nf?'ft-ok':'ft-no')+'">'+nf+'</span></td>'+
+        '<td><button class="btn btn-ghost btn-sm" data-rp="ftVoir" data-k="'+cle+'">'+(FT.ouvert[cle]?'Replier':'Voir')+'</button></td></tr>';
+      if(FT.ouvert[cle]) h+='<tr><td colspan="9">'+ftDetailHtml(r,ip,ir)+'</td></tr>'; });
+  });
+  h+='</table><div class="rp-note">Un code que la bibliothèque ne connaît pas sort tel que le fournisseur l\'écrit : il compte en orange dans « En français » et se corrige dans « Voir ». Aucun prix n\'est repris.</div></div>';
+  if(f.pdf&&f.pdf.le) h+='<div class="rp-bar"><span class="rp-note" style="margin:0">Dernier PDF : '+esc(rpDateFR(f.pdf.le))+'</span><button class="btn btn-ghost btn-sm" data-rp="ftDernierPdf">📄 L\'ouvrir</button>'+
+    '<button class="btn btn-ghost btn-sm" data-rp="ftFusion">🧷 Réunir avec le PDF du devis</button></div>';
+  return h;
+}
+function ftDetailHtml(r,ip,ir){
+  var a=' data-p="'+ip+'" data-r="'+ir+'"',h='<div class="ft-det"><div class="rp-kv"><span>Désignation</span><input class="form-input" data-fti="ref.designation"'+a+' value="'+esc(r.designation||'')+'"></div>'+
+    '<h4>Codes</h4><table class="ft-t"><tr><th style="width:70px">Code</th><th style="width:230px">Rubrique imprimée</th><th>Signification imprimée</th><th style="width:120px">Origine</th></tr>';
+  (r.codes||[]).forEach(function(c,i){ h+='<tr><td class="ft-code">'+esc(c.code)+'</td><td><input class="form-input" data-fti="code.r"'+a+' data-i="'+i+'" value="'+esc(c.r||'')+'"></td>'+
+    '<td><input class="form-input" data-fti="code.s"'+a+' data-i="'+i+'" value="'+esc(c.s||'')+'"></td>'+
+    '<td><span class="ft-b '+(c.o==='four'?'ft-av':'ft-ok')+'">'+(c.o==='four'?'fournisseur':c.o==='main'?'corrigé ici':'bibliothèque')+'</span></td></tr>'; });
+  h+='</table>';
+  if((r.carac||[]).length){ h+='<h4>Caractéristiques</h4><table class="ft-t">';
+    r.carac.forEach(function(c,i){ h+='<tr><td style="width:240px"><input class="form-input" data-fti="carac.k"'+a+' data-i="'+i+'" value="'+esc(c.k||'')+'"></td><td><input class="form-input" data-fti="carac.v"'+a+' data-i="'+i+'" value="'+esc(c.v||'')+'"></td>'+
+      '<td style="width:34px"><button class="btn btn-red btn-sm" data-rp="ftRetirerCarac"'+a+' data-i="'+i+'" title="Retirer cette ligne de la fiche">✕</button></td></tr>'; });
+    h+='</table>'; }
+  if((r.figures||[]).length){ h+='<h4>Schémas</h4><div class="ft-vig">';
+    r.figures.forEach(function(g,i){ h+='<div>'+(g.images||[]).slice(0,1).map(function(ch){ return '<img data-rpf="'+esc(ch)+'" alt="">'; }).join('')+esc(g.titre||'')+
+      '<br><button class="btn btn-red btn-sm" data-rp="ftRetirerFigure"'+a+' data-i="'+i+'" title="Retirer ce schéma de la fiche">✕ Retirer</button></div>'; });
+    h+='</div>'; }
+  return h+'</div>';
+}
+function ftVueChoix(){
+  return '<div class="rp-bar"><button class="btn btn-ghost" data-rp="ftFermer">← Rapports</button><b style="font-size:14px">📑 Fiche technique : quel devis ?</b></div>'+
+    '<div class="card"><input class="form-input" style="max-width:340px;margin-bottom:8px" data-fti="q" placeholder="🔎 N° de devis, client, objet…" value="'+esc(FT.q)+'"><div id="ftChoixListe">'+rpCandidatsHtml(FT.q,'ftChoisir')+'</div></div>';
+}
+function ftVueBiblio(){
+  var L=FT.modeles||[],h='<div class="rp-bar"><button class="btn btn-ghost" data-rp="ftBiblioFermer">← Retour</button><b style="font-size:14px">📚 Bibliothèque des modèles</b><span style="flex:1"></span>'+
+    '<button class="btn btn-teal" data-rp="ftBiblioImporter">＋ Importer un fichier de modèles</button></div><div class="card">';
+  if(!L.length) h+='Aucun modèle pour l\'instant. Importez le fichier de modèles préparé à partir des fiches produit du constructeur.';
+  else{ h+='<table class="ft-t"><tr><th>Modèle</th><th>Références reconnues</th><th>Codes</th><th>Caract.</th><th>Schémas</th><th>Source</th><th></th></tr>';
+    L.forEach(function(m){ h+='<tr><td><b>'+esc(m.nom)+'</b></td><td class="ft-ref">'+esc(m.reconnait)+'</td><td>'+(m.codes||[]).length+'</td><td>'+(m.carac||[]).length+'</td><td>'+(m.figures||[]).length+'</td>'+
+      '<td class="rp-note">'+esc(String(m.source||'').replace(/^Source constructeur\s*:\s*/i,''))+'</td><td><button class="btn btn-red btn-sm" data-rp="ftBiblioSupprimer" data-id="'+esc(m.id)+'">Supprimer</button></td></tr>'; });
+    h+='</table>'; }
+  return h+'<div class="rp-note">Un modèle donne, pour une famille de références, le français de chaque code, les caractéristiques et les schémas. Il sert ensuite à tous les devis. Réimporter un modèle le remplace ; les fiches déjà faites ne changent pas.</div></div>';
+}
+
+// ---------- actions (clics : attribut data-rp, comme le reste de la section) ----------
+RPA.ftNouveau=function(){ FT.q=''; FT.vue='choix'; FT.cur=null; RP.vue='ft'; rpRendre(); };
+RPA.ftChoisir=function(ds){ return ftOuvrir(ds.id); };
+RPA.ftFermer=async function(){ await ftSauver(); FT.cur=null; FT.vue='fiche'; RP.vue='liste'; rpRendre(); };
+RPA.ftVoir=function(ds){ FT.ouvert[ds.k]=!FT.ouvert[ds.k]; rpRendre(); };
+RPA.ftRelire=function(){ return ftRelire(null); };
+RPA.ftDeposer=function(){ document.getElementById('ftFileQuote').click(); };
+RPA.ftProduire=function(){ return ftProduire(); };
+RPA.ftFusion=function(){ document.getElementById('ftFileDevis').click(); };
+RPA.ftDernierPdf=async function(){ var f=FT.cur; if(!f) return; FT.pdfBlob=await rpGet('ft_pdf/'+ftChemin(f.id)+'.pdf');
+  RP.pdf={url:URL.createObjectURL(FT.pdfBlob),nom:ftNomPdf(f),archive:true}; RP.pdfRetour='ft';
+  if(navigator.pdfViewerEnabled===false) return RPA.pdfTelecharger(); RP.vue='pdf'; rpRendre(); };
+RPA.ftRetirerCarac=function(ds){ var r=ftRef(ds); if(r){ r.carac.splice(+ds.i,1); ftModif(); rpRendre(); } };
+RPA.ftRetirerFigure=function(ds){ var r=ftRef(ds); if(r){ r.figures.splice(+ds.i,1); ftModif(); rpRendre(); } };
+RPA.ftBiblio=async function(){ await ftSauver(); await ftChargerModeles(true); FT.vue='biblio'; rpRendre(); };
+RPA.ftBiblioFermer=function(){ FT.vue=FT.cur?'fiche':'choix'; if(!FT.cur) RP.vue='liste'; rpRendre(); };
+RPA.ftBiblioImporter=function(){ document.getElementById('ftFileBiblio').click(); };
+RPA.ftBiblioSupprimer=async function(ds){ var m=(FT.modeles||[]).find(function(x){ return x.id===ds.id; }); if(!m) return;
+  if(!confirm('Supprimer le modèle « '+m.nom+' » de la bibliothèque ?\n\nLes fiches déjà faites ne changent pas.')) return;
+  var imgs=(await rpLs('ft_images')).filter(function(n){ return n.indexOf(ftChemin(m.id)+'__')===0; }).map(function(n){ return 'ft_images/'+n; });
+  await rpRm(imgs.concat(['ft_modeles/'+ftChemin(m.id)+'.json'])); await ftChargerModeles(true); rpRendre(); };
+function ftRef(ds){ var f=FT.cur,P=f&&f.postes[+ds.p]; return P&&P.refs[+ds.r]||null; }
+function ftSaisie(el){
+  var k=el.getAttribute('data-fti'),v=el.value,ds=el.dataset,f=FT.cur;
+  if(k==='q'){ FT.q=v; var z=document.getElementById('ftChoixListe'); if(z) z.innerHTML=rpCandidatsHtml(v,'ftChoisir'); return; }
+  if(!f) return;
+  if(k==='client'||k==='objet'||k==='date') f[k]=v;
+  else if(k==='poste.titre'){ if(f.postes[+ds.p]) f.postes[+ds.p].titre=v; }
+  else { var r=ftRef(ds); if(!r) return;
+    if(k==='ref.repere') r.repere=v; else if(k==='ref.designation') r.designation=v;
+    else if(k==='code.r'||k==='code.s'){ var c=r.codes[+ds.i]; if(!c) return; c[k.slice(5)]=v; c.o='main'; }
+    else if(k==='carac.k'||k==='carac.v'){ var x=r.carac[+ds.i]; if(!x) return; x[k.slice(6)]=v; } }
+  ftModif();
+}
+(function ftInit(){
+  var pg=document.getElementById('page-rapports'); if(!pg) return;
+  pg.addEventListener('input',function(e){ if(e.target&&e.target.getAttribute&&e.target.getAttribute('data-fti')) ftSaisie(e.target); });
+  document.getElementById('ftFileQuote').addEventListener('change',function(){ var f=(this.files||[])[0]; this.value=''; if(f) ftRelire(f); });
+  document.getElementById('ftFileBiblio').addEventListener('change',function(){ var f=(this.files||[])[0]; this.value=''; if(f) ftImporterBiblio(f); });
+  document.getElementById('ftFileDevis').addEventListener('change',function(){ var f=(this.files||[])[0]; this.value=''; if(f) ftFusionner(f); });
+  window.addEventListener('pagehide',function(){ if(FT.sale) ftSauver(); });
 })();
 </script>
 
