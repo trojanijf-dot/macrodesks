@@ -62903,14 +62903,20 @@ async function ftImporterBiblio(file){
   if(!file) return; RP.err=''; RP.occ='Import des modèles…'; rpRendre();
   try{
     var j=JSON.parse(await file.text()); if(!j||j.format!=='fiche-technique-modeles'||!Array.isArray(j.modeles)) throw new Error('Ce fichier n\'est pas un fichier de modèles de fiche technique.');
+    var importes=[];
     for(var i=0;i<j.modeles.length;i++){ var m=j.modeles[i]; if(!m||!m.id||!m.reconnait) continue; new RegExp(m.reconnait);
       var imgs=m.images||{},noms=Object.keys(imgs);
       for(var k=0;k<noms.length;k++){ var bin=atob(imgs[noms[k]]),u8=new Uint8Array(bin.length); for(var x=0;x<bin.length;x++) u8[x]=bin.charCodeAt(x);
         var ch='ft_images/'+ftChemin(m.id)+'__'+noms[k]; await rpPut(ch,new Blob([u8],{type:'image/png'}),'image/png'); delete RP.urls[ch]; }
       var sans={}; Object.keys(m).forEach(function(c){ if(c!=='images') sans[c]=m[c]; }); sans.nbImages=noms.length; sans.importe=new Date().toISOString();
       await rpPut('ft_modeles/'+ftChemin(m.id)+'.json',new Blob([JSON.stringify(sans)],{type:'application/json'}),'application/json');
+      importes.push(sans);
     }
-    await ftChargerModeles(true); rpEtat(j.modeles.length+' modèle'+(j.modeles.length>1?'s':'')+' importé'+(j.modeles.length>1?'s':''));
+    // Le stockage en ligne peut resservir l'ancienne version d'un fichier remplacé pendant quelques instants :
+    // les modèles qu'on vient d'importer font foi.
+    await ftChargerModeles(true);
+    importes.forEach(function(m){ var i=FT.modeles.findIndex(function(x){ return x.id===m.id; }); if(i>=0) FT.modeles[i]=m; else FT.modeles.push(m); });
+    FT.modeles.sort(function(a,b){ return String(a.nom).localeCompare(String(b.nom)); }); rpEtat(j.modeles.length+' modèle'+(j.modeles.length>1?'s':'')+' importé'+(j.modeles.length>1?'s':''));
   }catch(e){ RP.err='Import impossible : '+((e&&e.message)||e); }
   RP.occ=''; rpRendre();
 }
