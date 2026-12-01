@@ -2544,12 +2544,12 @@ function admPreviewPrint(){
   <div class="card no-print" id="fa-donut-card" style="margin-bottom:12px;padding:14px 16px">
     <div class="card-pro-title" style="display:flex;align-items:center;gap:8px;font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);margin-bottom:4px">
       <i class="ti ti-chart-donut"></i>
-      <span>Encaissé par mois</span>
+      <span id="fa-donut-titre">Encaissé par mois</span>
       <span id="fa-donut-year" style="color:var(--muted-soft);font-weight:400;font-size:11px;letter-spacing:0"></span>
       <span style="margin-left:auto;font-size:11px;color:var(--muted-soft);font-weight:400;letter-spacing:0">12 mois</span>
     </div>
     <!-- Sous-titre explicatif : la logique métier du donut -->
-    <div style="font-size:10.5px;color:var(--muted-soft);margin-bottom:12px;letter-spacing:0">
+    <div id="fa-donut-sous-titre" style="font-size:10.5px;color:var(--muted-soft);margin-bottom:12px;letter-spacing:0">
       <i class="ti ti-info-circle" style="font-size:11px;vertical-align:-1px;margin-right:3px"></i>
       Vue trésorerie · Factures classées par <strong style="color:var(--muted);font-weight:500">date d'encaissement réelle</strong> (date à laquelle le client a payé)
     </div>
@@ -7720,6 +7720,7 @@ function _jrMajBadges(){
 }
 // Versions du GRC mises en ligne (onglet « Mises à jour du GRC »), la plus récente d'abord.
 var GRC_MAJ=[
+  ['2026-12-01','🍩 Factures : un clic sur « Pré-facturées », « En attente » ou « En retard » dans le pipeline fait aussi suivre le donut, comme sur la page Devis : montants par mois, total égal à la barre cliquée. Un clic sur un mois du donut ouvre ce mois dans la liste sans changer de statut.'],
   ['2026-11-30','🧮 Devis et factures : une ligne chiffrée avec des sous-lignes « inclus », restée marquée « tâche » sans bandeau, est de nouveau comptée dans le total recalculé. Le contrôle avant PDF ne signale plus un faux écart, et la facture tirée du devis reprend le bon montant.'],
   ['2026-11-27','📝 Rapports : le PDF s’ouvre maintenant dans le GRC, avec un bouton « Enregistrer le PDF ». Le fichier s’appelle « Rapport d’intervention BC N° … » ; avant, l’enregistrer depuis l’onglet du navigateur donnait un nom illisible.'],
   ['2026-11-27','📝 Rapports : à la création, un champ « Nom du client sur le rapport » s’ajoute à côté du site. Les deux sont repris du dernier rapport du même client, pour ne plus avoir le site collé au nom du client. Sur le modèle « Étalonnage », l’en-tête des pages et les certificats suivent les lignes « CLIENT » et « SITE » de la page de garde.'],
@@ -38181,15 +38182,7 @@ function renderFA(){
   // extractYearMonth() applique déjà cette logique en regardant phase + dateReceptionBC,
   // mais comme on remappe ici en {date: ...}, on doit propager dateReceptionBC dans data
   // pour que extractYearMonth puisse y accéder.
-  var dataForHier=data.map(function(i){
-    return Object.assign({},i,{
-      date: i.dateEnvoi || '',
-      // dateReceptionBC remonte depuis getSuiviSource (qui le copie de DB.factures.dateReceptionBC)
-      // Si manquant, on tente une auto-détection à la volée pour le rendu (sans persister).
-      dateReceptionBC: i.dateReceptionBC ||
-        (typeof autoDetectDateReceptionBC==='function' ? autoDetectDateReceptionBC(i) : '')
-    });
-  });
+  var dataForHier=data.map(_faPourListe);
   tb.innerHTML=renderHierarchicalRows({
     type:'fa',
     items:dataForHier,
@@ -38762,6 +38755,155 @@ function _mountFAKpiClick(root){
 // Source des données : factures dont getStatus(i) === 'paid' uniquement
 // (un encaissement = facture payée à la date dateEncaissement, ou à défaut dateEnvoi).
 // Réactif aux filtres actifs (statut, type, année, client) — même pipeline que les KPIs.
+// Élément tel que la liste le classe (renderFA → renderHierarchicalRows) : le donut
+// lit les mêmes mois. dateReceptionBC remonte de getSuiviSource ; si manquant,
+// auto-détection à la volée pour le rendu (sans persister).
+function _faPourListe(i){
+  return Object.assign({},i,{
+    date: i.dateEnvoi || '',
+    dateReceptionBC: i.dateReceptionBC ||
+      (typeof autoDetectDateReceptionBC==='function' ? autoDetectDateReceptionBC(i) : '')
+  });
+}
+
+// Donut quand un statut autre que « Payées » est filtré, comme le donut des Devis :
+// montant = somme du pipeline (_faKpisCalc, champ `cle`), mois = celui de la liste.
+var _FA_DONUT_STATUTS={
+  prebilled:{cle:'prebilledSum',titre:'Pré-facturé par mois',centre:'XPF pré-facturés',legende:'Pré-facturé',vide:'Aucune facture pré-facturée',couleur:'#a78bfa'},
+  pending:  {cle:'pendingSum',  titre:'En attente par mois', centre:'XPF en attente',  legende:'En attente', vide:'Aucune facture en attente', couleur:'#fbbf24'},
+  late:     {cle:'lateSum',     titre:'En retard par mois',  centre:'XPF en retard',   legende:'En retard',  vide:'Aucune facture en retard',  couleur:'#f09595'},
+  // « Partielles » (menu seulement) : le pipeline range leur reste dû dans « En attente ».
+  partial:  {cle:'pendingSum',  titre:'Partielles par mois', centre:'XPF restant dus', legende:'Reste dû des partielles', vide:'Aucune facture partielle', couleur:'#60a5fa'}
+};
+function _faDonutEntete(mode){
+  var t=document.getElementById('fa-donut-titre'), st=document.getElementById('fa-donut-sous-titre');
+  if(t){ if(t.dataset.defaut===undefined) t.dataset.defaut=t.innerHTML; t.innerHTML=mode?esc(mode.titre):t.dataset.defaut; }
+  if(st){
+    if(st.dataset.defaut===undefined) st.dataset.defaut=st.innerHTML;
+    st.innerHTML=mode?'<i class="ti ti-info-circle" style="font-size:11px;vertical-align:-1px;margin-right:3px"></i>'+
+      'Vue facturation · classées par <strong style="color:var(--muted);font-weight:500">date d\'émission</strong> (pré-facturées : date de réception du BC)':st.dataset.defaut;
+  }
+}
+// Calcul seul : montant par mois de l'année fy (règle du pipeline appliquée mois par mois)
+// + ce qui tombe hors de l'année, + groupes clients de chaque mois (pour déplier la liste).
+function _faDonutStatutCalc(data,mode,fy){
+  var groupes={};
+  (data||[]).forEach(function(i){
+    var x=_faPourListe(i), ym=extractYearMonth(x), k=ym.year+'-'+ym.month;
+    (groupes[k]=groupes[k]||[]).push(x);
+  });
+  var r={mois:new Array(12).fill(0),nb:new Array(12).fill(0),clients:[],total:0,horsAnnee:0,nbHors:0};
+  for(var z=0;z<12;z++) r.clients.push([]);
+  Object.keys(groupes).forEach(function(k){
+    var v=Number(_faKpisCalc(groupes[k])[mode.cle])||0;
+    var m=k.match(/^(\d{4})-(\d{2})$/), mi=m?parseInt(m[2],10)-1:-1;
+    if(m && parseInt(m[1],10)===fy && mi>=0 && mi<12){
+      r.mois[mi]+=v; r.nb[mi]+=groupes[k].length; r.total+=v;
+      groupes[k].forEach(function(x){
+        var g=(typeof extractClientGroup==='function')?extractClientGroup(x,'fa'):(x.client||'');
+        if(g && r.clients[mi].indexOf(g)<0) r.clients[mi].push(g);
+      });
+    } else { r.horsAnnee+=v; r.nbHors+=groupes[k].length; }
+  });
+  return r;
+}
+function _renderFADonutStatut(el,data,mode,fy){
+  var c=_faDonutStatutCalc(data,mode,fy);
+  function fNloc(n){return (Math.round(n)||0).toLocaleString('fr-FR').replace(/\u202f/g,' ');}
+  function compact(v){ if(v<=0) return '—'; if(v>=1000000) return (v/1000000).toFixed(1)+'M'; if(v>=1000) return Math.round(v/1000)+'k'; return fNloc(v); }
+  function rgba(h,a){ var n=parseInt(h.slice(1),16); return 'rgba('+(n>>16&255)+','+(n>>8&255)+','+(n&255)+','+a+')'; }
+  var todayMonth=new Date().getMonth();
+  var thisYear=(typeof fiscalYear!=='undefined'?fiscalYear:new Date().getFullYear());
+  if(fy<thisYear) todayMonth=11;
+  if(fy>thisYear) todayMonth=-1;
+  var maxV=Math.max.apply(null,c.mois);
+  function couleur(idx){
+    var v=c.mois[idx];
+    if(v<=0) return (idx<=todayMonth)?'rgba(255,255,255,0.06)':'rgba(255,255,255,0.04)';
+    var ratio=maxV>0?v/maxV:1;
+    return rgba(mode.couleur, ratio>=0.8?1:ratio>=0.6?0.8:ratio>=0.4?0.62:ratio>=0.2?0.45:0.3);
+  }
+  var cx=50, cy=50, rOuter=42, rInner=28;
+  function polar(angDeg,r){ var rad=(angDeg-90)*Math.PI/180; return {x:cx+r*Math.cos(rad), y:cy+r*Math.sin(rad)}; }
+  function arc(a0,a1){
+    var p1=polar(a0,rOuter), p2=polar(a1,rOuter), p3=polar(a1,rInner), p4=polar(a0,rInner);
+    return 'M '+p1.x.toFixed(2)+','+p1.y.toFixed(2)+' A '+rOuter+','+rOuter+' 0 0 1 '+p2.x.toFixed(2)+','+p2.y.toFixed(2)+
+      ' L '+p3.x.toFixed(2)+','+p3.y.toFixed(2)+' A '+rInner+','+rInner+' 0 0 0 '+p4.x.toFixed(2)+','+p4.y.toFixed(2)+' Z';
+  }
+  var monthsFR=['Jan','Fév','Mars','Avr','Mai','Juin','Juil','Août','Sept','Oct','Nov','Déc'];
+  var monthsFull=['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
+  var svg='<svg viewBox="0 0 100 100" width="100" height="100" style="flex-shrink:0">';
+  for(var m=0;m<12;m++){
+    var v=c.mois[m];
+    var tip=monthsFull[m]+' '+fy+' · '+(v>0?mode.legende+' '+fNloc(v)+' XPF ('+c.nb[m]+' facture'+(c.nb[m]>1?'s':'')+')':'Aucune facture');
+    svg+='<path d="'+arc(m*30,(m+1)*30)+'" fill="'+couleur(m)+'" stroke="var(--bg)" stroke-width="0.6" data-month="'+m+'" data-value="'+v+'" style="cursor:pointer;transition:opacity .15s"><title>'+esc(tip)+'</title></path>';
+  }
+  var centre=c.total>=1000000?(c.total/1000000).toFixed(1)+'M':c.total>=1000?Math.round(c.total/1000)+'k':fNloc(c.total);
+  svg+='<text x="50" y="51" text-anchor="middle" font-size="9" font-weight="500" fill="var(--text)" style="font-family:var(--mono)">'+centre+'</text>';
+  svg+='<text x="50" y="60" text-anchor="middle" font-size="5.5" fill="var(--muted-soft)">'+esc(mode.centre)+'</text></svg>';
+  var hors=c.horsAnnee>0?'<span style="color:var(--muted-soft)" title="Factures de ce statut classées sur une autre année que '+fy+'">Hors '+fy+' : <span class="num" data-money>'+fNloc(c.horsAnnee)+' XPF</span> ('+c.nbHors+')</span>':'';
+  if(c.total===0){
+    el.innerHTML='<div style="display:flex;align-items:center;gap:18px;min-height:100px">'+svg+
+      '<div style="flex:1;color:var(--muted-soft);font-size:12px;font-style:italic">'+esc(mode.vide)+' sur '+fy+' avec les filtres actifs.'+(hors?'<br><span style="font-size:10.5px;font-style:normal">'+hors+'</span>':'')+'</div></div>';
+    return;
+  }
+  var leg='<div style="flex:1;display:grid;grid-template-columns:repeat(6,1fr);gap:6px 14px;font-size:10.5px;align-content:center;align-self:center">';
+  for(var k=0;k<12;k++){
+    var vk=c.mois[k], isPast=k<=todayMonth;
+    leg+='<div style="display:flex;align-items:center;gap:5px;line-height:1.4" data-leg-month="'+k+'">'+
+      '<span style="width:8px;height:8px;background:'+couleur(k)+';border-radius:1.5px;flex-shrink:0;'+((vk<=0&&!isPast)?'border:0.5px solid rgba(255,255,255,0.15);':'')+'"></span>'+
+      '<span style="color:'+(isPast?'var(--muted)':'var(--muted-soft)')+'">'+monthsFR[k]+'</span>'+
+      '<span style="margin-left:auto;color:'+(vk>0?'var(--text)':'var(--muted-soft)')+';font-size:10px" class="num" data-money>'+compact(vk)+'</span></div>';
+  }
+  leg+='</div>';
+  var nbAnnee=c.nb.reduce(function(a,b){return a+b;},0);
+  var bas='<div style="margin-top:14px;padding-top:10px;border-top:0.5px solid rgba(255,255,255,0.06);display:flex;gap:18px;font-size:10.5px;align-items:center;flex-wrap:wrap">'+
+    '<span style="display:inline-flex;align-items:center;gap:6px">'+
+      '<span style="width:10px;height:10px;background:'+mode.couleur+';border-radius:2px"></span>'+
+      '<span style="color:var(--muted)">'+esc(mode.legende)+'</span>'+
+      '<span class="num" style="color:var(--text);font-weight:500" data-money>'+fNloc(c.total)+' XPF</span>'+
+      '<span style="color:var(--muted-soft)">('+nbAnnee+' facture'+(nbAnnee>1?'s':'')+')</span></span>'+hors+'</div>';
+  el.innerHTML='<div style="display:flex;align-items:center;gap:18px">'+svg+leg+'</div>'+bas;
+  function highlight(idx){
+    el.querySelectorAll('path[data-month]').forEach(function(p){ p.style.opacity=(parseInt(p.dataset.month,10)===idx)?'1':'0.35'; });
+    el.querySelectorAll('[data-leg-month]').forEach(function(d){ var on=parseInt(d.dataset.legMonth,10)===idx;
+      d.style.background=on?'rgba(255,255,255,0.05)':'transparent'; d.style.borderRadius='3px'; d.style.padding=on?'2px 4px':''; d.style.margin=on?'-2px -4px':''; });
+  }
+  function unhighlight(){
+    el.querySelectorAll('path[data-month]').forEach(function(p){ p.style.opacity='1'; });
+    el.querySelectorAll('[data-leg-month]').forEach(function(d){ d.style.background='transparent'; d.style.padding=''; d.style.margin=''; });
+  }
+  el.querySelectorAll('path[data-month],[data-leg-month]').forEach(function(n){
+    var idx=parseInt(n.dataset.month!==undefined?n.dataset.month:n.dataset.legMonth,10);
+    n.style.cursor='pointer';
+    n.addEventListener('mouseenter',function(){highlight(idx);});
+    n.addEventListener('mouseleave',unhighlight);
+    n.addEventListener('click',function(){_faDonutOuvrirMois(idx,fy,c.clients[idx]);});
+  });
+}
+// Clic sur un mois du donut quand un statut est filtré : le statut reste, aucun filtre
+// ajouté ; on déplie ce mois (et ses clients) dans la liste et on y descend.
+function _faDonutOuvrirMois(monthIdx,year,clients){
+  var cle=year+'-'+String(monthIdx+1).padStart(2,'0');
+  if(!window._hgrState) window._hgrState={};
+  if(!window._hgrState.fa) window._hgrState.fa={activeClient:'',expanded:{}};
+  if(!window._hgrState.fa.expanded) window._hgrState.fa.expanded={};
+  var ex=window._hgrState.fa.expanded;
+  ex['year:'+year]=true;
+  ex['month:'+cle]=true;
+  (clients||[]).forEach(function(g){ ex['client:'+cle+'|'+g]=true; });
+  if(typeof renderFA==='function') renderFA();
+  setTimeout(function(){
+    var row=document.querySelector('#tbFA tr.hgr-month-row[onclick*="month:'+cle+'\'"]');
+    if(!row){ if(typeof showBCSaveToast==='function') showBCSaveToast('ℹ️ Aucune facture ce mois-là'); return; }
+    var y=row.getBoundingClientRect().top+(window.pageYOffset||document.documentElement.scrollTop)-80;
+    window.scrollTo({top:y,behavior:'smooth'});
+    row.style.transition='background-color .8s';
+    var bg=row.style.backgroundColor; row.style.backgroundColor='rgba(45,212,191,0.12)';
+    setTimeout(function(){ row.style.backgroundColor=bg; },800);
+  },80);
+}
+
 function _renderFADonut(data){
   var el=document.getElementById('fa-donut');
   if(!el) return;
@@ -38770,6 +38912,11 @@ function _renderFADonut(data){
   // Année cible : si filtre année actif → cette année, sinon année courante
   var fy=parseInt(gvg('fFAyear'),10) || ((typeof fiscalYear!=='undefined')?fiscalYear:new Date().getFullYear());
   if(yearLbl) yearLbl.textContent=String(fy);
+
+  // Statut filtré (pipeline, légende, cartes ou menu) autre que « Payées » : le donut suit ce statut.
+  var _modeStatut=_FA_DONUT_STATUTS[gvg('fFAst')||'']||null;
+  _faDonutEntete(_modeStatut);
+  if(_modeStatut){ _renderFADonutStatut(el,data,_modeStatut,fy); return; }
 
   // === 2 CATÉGORIES (Option 4 - segment subdivisé) ===
   // confirmed : facture payée AVEC dateEncaissement renseignée → mois = dateEncaissement
