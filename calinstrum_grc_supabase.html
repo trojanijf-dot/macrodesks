@@ -62762,6 +62762,12 @@ function ftLongueur(code,codes){
   if(metrique) return parseInt(n,10)+' mm';
   var po=parseInt(n,10)/10; return ftFr(po,1)+' pouces ('+Math.round(po*25.4)+' mm)';
 }
+// Longueur de câble (rallonge de fils) : pouces entiers, ou centimètres en unités métriques.
+function ftLongueurFil(code,codes){
+  var n=parseInt(String(code).replace(/\D/g,''),10); if(!n&&n!==0) return '';
+  var metrique=codes.some(function(c){ return ftNorm(c.rub)==='dimension units'&&String(c.code).toUpperCase()==='M'; });
+  return metrique?n+' cm':n+' pouces ('+ftFr(n*0.0254,2)+' m)';
+}
 function ftSi(conds,codes){
   return (conds||[]).every(function(c){ return codes.some(function(x){ return ftNorm(x.rub)===ftNorm(c[0])&&String(x.code).toUpperCase()===String(c[1]).toUpperCase(); }); });
 }
@@ -62807,7 +62813,10 @@ function ftComposerRef(R,P){
   R.codes.forEach(function(c){
     var e=M&&((M.codes||[]).find(function(x){ return ftNorm(x.rub)===ftNorm(c.rub)&&String(x.code).toUpperCase()===c.code.toUpperCase(); })||
                (M.codes||[]).find(function(x){ return ftNorm(x.rub)===ftNorm(c.rub)&&x.code==='*'; }));
-    var s=e?(e.regle==='longueur'?ftLongueur(c.code,R.codes):e.s):'';
+    // Rubrique écrite autrement par le fournisseur : le code seul suffit s'il n'existe qu'une fois dans le modèle.
+    if(M&&!e){ var memes=(M.codes||[]).filter(function(x){ return x.code!=='*'&&String(x.code).toUpperCase()===c.code.toUpperCase(); });
+      if(memes.length===1) e=memes[0]; }
+    var s=e?(e.regle==='longueur'?ftLongueur(c.code,R.codes):e.regle==='longueur_fil'?ftLongueurFil(c.code,R.codes):e.s):'';
     out.codes.push(e&&s?{code:c.code,rub:c.rub,r:e.r,s:s,o:'bib'}:{code:c.code,rub:c.rub,r:c.rub,s:c.val,o:'four'});
   });
   var des=M&&(((M.designations||[]).find(function(x){ return ftSi(x.si,R.codes); })||{}).texte||M.designation);
