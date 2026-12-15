@@ -5750,13 +5750,23 @@ function _setPrivacyStored(on){
 // Lookbehind/lookahead :
 //   - (?<![\d/.:\-]) : pas précédé de chiffre/.-/: (évite milieu de date/heure)
 //   - (?!\d|[/.:\-]) : pas suivi → exclut "03/05/2026", "23:14"
-var PRIVACY_RX=/(?<![\d/.:\-])([-\u2212]?\d{1,3}(?:[\s\u00a0\u202f]\d{3})+(?:[.,]\d+)?(?:\s*(?:XPF|AUD|EUR|USD|€|\$|M|k))?|\d+[.,]\d+\s*[Mk]\b|\d+\s*(?:XPF|AUD|EUR|USD|€|\$)\b|\d+(?:[.,]\d+)?\s*%)(?!\d|[/.:\-])/i;
+var PRIVACY_RX=/(?<![\d/.:\-])([-\u2212]?(?:\d{1,3}(?:[\s\u00a0\u202f]\d{3})+(?:[.,]\d+)?(?:\s*(?:XPF|AUD|EUR|USD|€|\$|M|k))?|\d+[.,]\d+\s*[Mk]\b|\d+(?:[.,]\d+)?\s*(?:(?:XPF|AUD|EUR|USD)\b|€|\$)|\d+(?:[.,]\d+)?\s*%))(?!\d|[/.:\-])/i;
+// Montant seul dans son élément : « 650K », « 2 M », ou un nombre dont la devise est
+// écrite dans l'élément suivant. La regex ci-dessus ne voit qu'un texte à la fois.
+// M et K en majuscule (ou k) seulement : « 10 m » est une longueur.
+function _privacyMontantSeul(n){
+  var t=(n.nodeValue||'').trim();
+  if(/^[-\u2212+]?\s?\d+(?:[.,]\d+)?\s?[MKk](?:\s*▾)?$/.test(t)) return true;
+  if(!PRIVACY_NUM_RX.test(t)) return false;
+  var s=n.nextSibling;
+  return !!(s&&s.nodeType===1&&/^\s*(?:XPF|AUD|EUR|USD|€|\$)/.test(s.textContent||''));
+}
 // Sélecteur des conteneurs où chercher des montants à flouter
 function _privacyShouldSkipNode(node){
   if(!node||!node.parentElement)return true;
   var p=node.parentElement;
   // Skip les zones de saisie
-  if(p.closest('input,textarea,select,option,[contenteditable]')) return true;
+  if(p.closest('input,textarea,select,option,script,style,[contenteditable]')) return true;
   // Skip les boutons et les nav (généralement pas de montants sensibles)
   if(p.closest('button.fab-btn,#fabTheme,#shortcutsHelpBtn,.sb-tools,.fab-label')) return true;
   // Skip ce qui est explicitement marqué
@@ -5841,7 +5851,7 @@ function _privacyWrapAmounts(root){
       if(_privacyShouldSkipNode(n))return NodeFilter.FILTER_REJECT;
       // Skip aussi si le parent a data-money (déjà flouté en bloc)
       if(n.parentElement && n.parentElement.closest('[data-money],.pm-direct')) return NodeFilter.FILTER_REJECT;
-      if(!PRIVACY_RX.test(n.nodeValue||''))return NodeFilter.FILTER_REJECT;
+      if(!PRIVACY_RX.test(n.nodeValue||'')&&!_privacyMontantSeul(n))return NodeFilter.FILTER_REJECT;
       return NodeFilter.FILTER_ACCEPT;
     }
   });
@@ -5850,7 +5860,13 @@ function _privacyWrapAmounts(root){
   while((cur=walker.nextNode())) nodes.push(cur);
   nodes.forEach(function(textNode){
     var txt=textNode.nodeValue;
-    var rx=/(?<![\d/.:\-])([-\u2212]?\d{1,3}(?:[\s\u00a0\u202f]\d{3})+(?:[.,]\d+)?(?:\s*(?:XPF|AUD|EUR|USD|€|\$|M|k))?|\d+[.,]\d+\s*[Mk]\b|\d+\s*(?:XPF|AUD|EUR|USD|€|\$)\b|\d+(?:[.,]\d+)?\s*%)(?!\d|[/.:\-])/gi;
+    if(_privacyMontantSeul(textNode)){
+      var seul=document.createElement('span');
+      seul.className='pm-blur pm-auto'; seul.textContent=txt;
+      textNode.parentNode.replaceChild(seul,textNode);
+      return;
+    }
+    var rx=new RegExp(PRIVACY_RX.source,'gi');
     var lastIdx=0,m,frag=document.createDocumentFragment(),any=false;
     while((m=rx.exec(txt))!==null){
       // Texte avant le match
@@ -6537,6 +6553,9 @@ function td(){
 }
 function fD(d){if(!d)return'';var p=d.split('-');return p[2]+'/'+p[1]+'/'+p[0];}
 function fN(n){if(!n&&n!==0)return'—';return Math.round(Number(n)).toLocaleString('fr-FR');}
+// Version globale : elle n'existait que DANS certaines fonctions. Les fenêtres qui la
+// cherchaient ailleurs écrivaient le montant brut, que le mode privé ne reconnaît pas.
+function fNloc(n){return (Math.round(Number(n))||0).toLocaleString('fr-FR').replace(/\u202f/g,' ');}
 // =============================================================================
 // nxt(t, prefix) — Génère le prochain N° pour devis / facture / BC / BL
 // =============================================================================
@@ -7720,6 +7739,7 @@ function _jrMajBadges(){
 }
 // Versions du GRC mises en ligne (onglet « Mises à jour du GRC »), la plus récente d'abord.
 var GRC_MAJ=[
+  ['2026-12-16','🙈 Mode privé : les montants de la fenêtre « factures liées » d’un devis, de « Lier autre » et de la recherche par référence externe sont maintenant floutés, ainsi que les montants abrégés (650K, 2 M). Ces fenêtres affichent aussi les montants arrondis, avec les espaces entre les milliers.'],
   ['2026-12-01','🍩 Factures : un clic sur « Pré-facturées », « En attente » ou « En retard » dans le pipeline fait aussi suivre le donut, comme sur la page Devis : montants par mois, total égal à la barre cliquée. Un clic sur un mois du donut ouvre ce mois dans la liste sans changer de statut.'],
   ['2026-11-30','🧮 Devis et factures : une ligne chiffrée avec des sous-lignes « inclus », restée marquée « tâche » sans bandeau, est de nouveau comptée dans le total recalculé. Le contrôle avant PDF ne signale plus un faux écart, et la facture tirée du devis reprend le bon montant.'],
   ['2026-11-27','📝 Rapports : le PDF s’ouvre maintenant dans le GRC, avec un bouton « Enregistrer le PDF ». Le fichier s’appelle « Rapport d’intervention BC N° … » ; avant, l’enregistrer depuis l’onglet du navigateur donnait un nom illisible.'],
@@ -21365,7 +21385,7 @@ function _toggleFacturePopover(event,devisId){
             '<div style="width:'+pctPaid+'%;height:100%;background:linear-gradient(90deg,#10b981 0%,#059669 100%);transition:width .3s"></div>'+
           '</div>'+
           '<span style="font-size:10px;color:rgba(255,255,255,0.7);font-family:JetBrains Mono,monospace;font-weight:600;white-space:nowrap">'+
-            esc(totalPaidDisp)+' / '+esc(totalTTCDisp)+' · '+pctPaid+'%'+
+            '<span data-money>'+esc(totalPaidDisp)+' / '+esc(totalTTCDisp)+' · '+pctPaid+'%</span>'+
           '</span>'+
         '</div>'
       :'')+
@@ -21491,7 +21511,7 @@ function _openManualFactureLinker(devisId){
     var fLow=(filter||'').toLowerCase().trim();
     var filtered=allCandidates.filter(function(c){
       if(!fLow) return true;
-      var hay=(c.num+'|'+c.client+'|'+c.objet+'|'+c.dvlie+'|'+_fNloc(c.ttc)).toLowerCase();
+      var hay=(c.num+'|'+c.client+'|'+c.objet+'|'+c.dvlie+'|'+_fNloc(c.ttc)+'|'+c.ttc).toLowerCase();
       return hay.indexOf(fLow)>=0;
     });
     if(filtered.length===0){
