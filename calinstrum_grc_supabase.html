@@ -7739,6 +7739,7 @@ function _jrMajBadges(){
 }
 // Versions du GRC mises en ligne (onglet « Mises à jour du GRC »), la plus récente d'abord.
 var GRC_MAJ=[
+  ['2026-12-17','🧾 Factures avec TGC : le bandeau rouge « Écart avec le devis lié » ne s’affiche plus à tort. Il comparait le HT du devis au TTC de la facture ; il compare maintenant les deux en HT. Réimporter un PDF Emerson ou ACT dans un devis recalcule aussi la TGC.'],
   ['2026-12-16','📝 Rapports d’étalonnage : dans la liste des informations manquantes, chaque ligne est cliquable et mène droit au champ à remplir ; « Compléter la suivante » les enchaîne. L’encadré « Objet » se remplit maintenant dans l’onglet « Page de garde ».'],
   ['2026-12-16','🙈 Mode privé : les montants de la fenêtre « factures liées » d’un devis, de « Lier autre » et de la recherche par référence externe sont maintenant floutés, ainsi que les montants abrégés (650K, 2 M). Ces fenêtres affichent aussi les montants arrondis, avec les espaces entre les milliers.'],
   ['2026-12-01','🍩 Factures : un clic sur « Pré-facturées », « En attente » ou « En retard » dans le pipeline fait aussi suivre le donut, comme sur la page Devis : montants par mois, total égal à la barre cliquée. Un clic sur un mois du donut ouvre ce mois dans la liste sans changer de statut.'],
@@ -34183,14 +34184,10 @@ function applyEmersonReimportToDV(d,emersonData,fileName,snapshotBefore){
   if(!d._emersonImport)d._emersonImport=true;
 
   // Recalculer les totaux
-  var newTotal=0;
-  ['fourniture','service','fret'].forEach(function(sec){
-    (d.lines[sec]||[]).forEach(function(l){
-      newTotal+=(l.qte||0)*(l.pu||0);
-    });
-  });
-  d.ttc=newTotal;
-  d.ht=newTotal; // simplification, recalcul TGC plus tard
+  // Même règle que la fiche devis : TGC comptée, fret à part, blocs TÂCHE. [17/12/2026]
+  var _tt=_dvCalcTotaux(d);
+  d.ht=_tt.ht; d.t6=_tt.t6; d.t11=_tt.t11; d.t22=_tt.t22; d.fr=_tt.fr; d.ttc=_tt.ttc;
+  var newTotal=_tt.ttc;
 
   saveDB();
   // Si la modale est ouverte sur ce devis, recharger
@@ -34345,14 +34342,10 @@ function applyACTReimportToDV(d,actData,fileName){
   d._meta.actReimportSourceFile=fileName;
 
   // Recalcul total
-  var newTotal=0;
-  ['fourniture','service','fret'].forEach(function(sec){
-    (d.lines[sec]||[]).forEach(function(l){
-      newTotal+=(l.qte||0)*(l.pu||0);
-    });
-  });
-  d.ttc=newTotal;
-  d.ht=newTotal;
+  // Même règle que la fiche devis : TGC comptée, fret à part, blocs TÂCHE. [17/12/2026]
+  var _tt=_dvCalcTotaux(d);
+  d.ht=_tt.ht; d.t6=_tt.t6; d.t11=_tt.t11; d.t22=_tt.t22; d.fr=_tt.fr; d.ttc=_tt.ttc;
+  var newTotal=_tt.ttc;
 
   saveDB();
   // Recharger la modale si ouverte
@@ -34426,15 +34419,10 @@ function fixTGCForDV(devisId){
   // Mention légale TGC
   if(d.tgcM!=='506-2'&&d.tgcM!=='514-5')d.tgcM='506-2';
   // Recalcul total
-  var newTotal=0;
-  ['fourniture','service','fret'].forEach(function(sec){
-    (d.lines&&d.lines[sec]||[]).forEach(function(l){
-      newTotal+=(l.qte||0)*(l.pu||0);
-    });
-  });
-  d.ttc=newTotal;
-  d.ht=newTotal;
-  d.t11=0;d.t22=0;d.t6=0;
+  // Même règle que la fiche devis : TGC comptée, fret à part, blocs TÂCHE. [17/12/2026]
+  var _tt=_dvCalcTotaux(d);
+  d.ht=_tt.ht; d.t6=_tt.t6; d.t11=_tt.t11; d.t22=_tt.t22; d.fr=_tt.fr; d.ttc=_tt.ttc;
+  var newTotal=_tt.ttc;
   saveDB();
   if(eDVid===d.id){
     openDV(d.id);
@@ -35779,11 +35767,14 @@ function _faGardeFou(tot){
     var dvs=_faDevisLies(f);
     if(dvs.length<2) dvs=dv?[dv]:[];
     if(dvs.length){
-      var td=dvs.reduce(function(s,x){ return s+_gfTotalDevis(x); },0), ecart=td-calcule, plusieurs=dvs.length>1;
+      // HT contre HT : _gfTotalDevis est un total HT. Comparé au TTC de la facture, il
+      // annonçait la TGC « en trop » sur toute facture taxée. [17/12/2026]
+      var faHT=Math.round((tot&&tot.ht)||0);
+      var td=dvs.reduce(function(s,x){ return s+_gfTotalDevis(x); },0), ecart=td-faHT, plusieurs=dvs.length>1;
       if(Math.abs(ecart)>1){
         html+=_gfBandeau('red','\u26d4',plusieurs?'Écart avec les devis liés':'Écart avec le devis lié',
-          _gfChiffre('devis '+dvs.map(function(x){ return x.num||''; }).join(' + ')+' :',fN(td)+' XPF')+' &nbsp;\u00b7&nbsp; '+
-          _gfChiffre('facture :',fN(calcule)+' XPF',true)+' &nbsp;\u00b7&nbsp; '+
+          _gfChiffre('devis '+dvs.map(function(x){ return x.num||''; }).join(' + ')+' :',fN(td)+' XPF HT')+' &nbsp;\u00b7&nbsp; '+
+          _gfChiffre('facture :',fN(faHT)+' XPF HT',true)+' &nbsp;\u00b7&nbsp; '+
           _gfChiffre(ecart>0?'manque :':'en trop :',fN(Math.abs(ecart))+' XPF',true)+
           '<br><span style="color:var(--muted)">Cette facture doit couvrir la totalité '+(plusieurs?'de ses devis':'du devis')+'. '+
           'Rien ne bloque l\'enregistrement.</span>');
