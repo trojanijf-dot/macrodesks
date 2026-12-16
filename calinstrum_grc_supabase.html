@@ -7739,6 +7739,7 @@ function _jrMajBadges(){
 }
 // Versions du GRC mises en ligne (onglet « Mises à jour du GRC »), la plus récente d'abord.
 var GRC_MAJ=[
+  ['2026-12-17','🧾 Nom du PDF d’une facture : plus de « BC BC_… » quand le numéro du client commence déjà par BC. Même correction dans l’objet automatique, les rapports et le suivi des commandes.'],
   ['2026-12-17','🧾 Factures avec TGC : le bandeau rouge « Écart avec le devis lié » ne s’affiche plus à tort. Il comparait le HT du devis au TTC de la facture ; il compare maintenant les deux en HT. Réimporter un PDF Emerson ou ACT dans un devis recalcule aussi la TGC.'],
   ['2026-12-16','📝 Rapports d’étalonnage : dans la liste des informations manquantes, chaque ligne est cliquable et mène droit au champ à remplir ; « Compléter la suivante » les enchaîne. L’encadré « Objet » se remplit maintenant dans l’onglet « Page de garde ».'],
   ['2026-12-16','🙈 Mode privé : les montants de la fenêtre « factures liées » d’un devis, de « Lier autre » et de la recherche par référence externe sont maintenant floutés, ainsi que les montants abrégés (650K, 2 M). Ces fenêtres affichent aussi les montants arrondis, avec les espaces entre les milliers.'],
@@ -8048,6 +8049,11 @@ function _remplirBCClientCanonique(numExtrait,dateIso){
   return pose;
 }
 
+// « BC » devant un n° de BC client, sauf s'il l'a déjà (certains clients numérotent « BC_00123 »). [17/12/2026]
+function _bcLib(num,prefixe){
+  var n=String(num==null?'':num).trim();
+  return /^BC(?![A-Z])/i.test(n)?n:(prefixe||'BC ')+n;
+}
 function cleanBcClientNum(s){
   if(!s) return '';
   var orig=String(s).trim();
@@ -12397,7 +12403,7 @@ function _scRechCarte(g,fnOuvrir){
   var arts=g.articles.slice(0,6).map(function(x){ return '<b>'+fN(x.qte)+' ×</b> '+(x.code?esc(x.code)+' · ':'')+esc(x.des||x.ref); }).join(' &nbsp;·&nbsp; ')+
     (g.articles.length>6?' &nbsp;·&nbsp; + '+(g.articles.length-6)+' autre(s)':'');
   if(!arts && g.objets.length) arts=g.objets.map(esc).join(' &nbsp;·&nbsp; ');
-  return '<div class="sc-cmd" data-bc="'+esc(g.bc)+'"><div class="sc-cmd-h"><span><span class="sc-cmd-n">BC '+esc(g.bc)+'</span> <span class="sc-cmd-i">'+esc(g.client||'')+
+  return '<div class="sc-cmd" data-bc="'+esc(g.bc)+'"><div class="sc-cmd-h"><span><span class="sc-cmd-n">'+esc(_bcLib(g.bc))+'</span> <span class="sc-cmd-i">'+esc(g.client||'')+
     (g.dateBC?' · reçu le '+fD(g.dateBC):'')+(g.acheteur?' · '+esc(g.acheteur):'')+'</span></span>'+
     '<span class="sc-st '+(g.etat.k==='livre'?'ok':'att')+'">'+esc(g.etat.label)+'</span></div>'+
     (liv && g.etat.k!=='livre'?'<div class="sc-cmd-liv'+(g.commande.livraison&&g.commande.livraison.depassee?' dep':'')+'">🚚 '+esc(liv)+'</div>':'')+
@@ -12589,7 +12595,7 @@ function suiviCmdImprimerPDF(){
   var nCol=6+(avecPO?1:0)+(avecQuote?1:0);
   var rows='';
   sel.forEach(function(c){
-    rows+='<tr class="grp"><td>BC '+(esc(c.bcClient)||'—')+'</td><td>'+fD(c.dateBC)+'</td><td colspan="3">Acheteur : '+esc(c.acheteur)+'</td>'+
+    rows+='<tr class="grp"><td>'+esc(_bcLib(c.bcClient||'—'))+'</td><td>'+fD(c.dateBC)+'</td><td colspan="3">Acheteur : '+esc(c.acheteur)+'</td>'+
       '<td class="'+(c.statut.k==='livre'?'ok':'att')+'">'+esc(c.statut.label)+'</td>'+
       (avecPO?'<td class="int">'+c.pos.map(function(bc){return esc(bc.num);}).join('<br>')+'</td>':'')+
       (avecQuote?'<td class="int">'+(c.quotes.length?c.quotes.map(esc).join('<br>'):'—')+'</td>':'')+
@@ -37263,8 +37269,8 @@ function _faObjetClient(objet,f){
   //       « Fourniture Materiel BC »). Un objet saisi a la main n'est jamais
   //       reformule -- ce serait ecraser ce que l'utilisateur a ecrit.
   if(f&&_faEstReappro(f)){
-    var m=t.match(/^Fourniture\s+Mat[ée]riel\s+BC\s+([\s\S]*)$/i);
-    if(m)return 'Fourniture REAPPRO BC '+String(m[1]).trim();
+    var m=t.match(/^Fourniture\s+Mat[ée]riel\s+(?:BC\s+([\s\S]*)|(BC[_\-\d][\s\S]*))$/i);
+    if(m)return 'Fourniture REAPPRO '+_bcLib(m[1]||m[2]);
   }
   return t;
 }
@@ -37308,8 +37314,8 @@ function _buildFAFournitureObjet(f){
   //
   // Le mot REAPPRO se deduit du DOSSIER, pas du client : un devis-miroir de
   // reapprovisionnement porte le marqueur BCGMAO / REAPPRO dans son numero.
-  if(_faEstReappro(f)) return 'Fourniture REAPPRO BC '+(bcClient||'?');
-  return 'Fourniture Matériel BC '+(bcClient||'?');
+  if(_faEstReappro(f)) return 'Fourniture REAPPRO '+_bcLib(bcClient||'?');
+  return 'Fourniture Matériel '+_bcLib(bcClient||'?');
 }
 
 // _refreshFAObjet — bouton "Régénérer" dans la modale facture.
@@ -56369,7 +56375,7 @@ function printPreviewBC(){
         var poRaw=faRec._importPONum || faRec.bcClientSLN || '';
         var poClean=String(poRaw).split('/')[0].trim();
         if(poClean){
-          faParts.push('BC'+poClean);
+          faParts.push(_bcLib(poClean,'BC'));
         }
       }
     }
@@ -57614,7 +57620,7 @@ function doPrint(){
       if(faRec){
         var poRawFA=faRec._importPONum || faRec.bcClientSLN || '';
         var poCleanFA=String(poRawFA).replace(/[\\\/:*?"<>|]/g,'-').replace(/\s+/g,' ').trim();
-        if(poCleanFA) bcSLNForFile='BC '+poCleanFA;
+        if(poCleanFA) bcSLNForFile=_bcLib(poCleanFA);
       }
     }
     var fileTitleRawF='FACTURE CALINSTRUM '+faNumForFile+(bcSLNForFile?' '+bcSLNForFile:'');
@@ -62106,7 +62112,7 @@ async function rpChargerLogo(file){
 // Rend {contenu, fichiers} : fichiers = images à poser à côté du JSON ({dans, de}).
 function rpJson(r,ch){
   ch=ch||{}; var g=r.garde||{},t=r.textes||{},v=r.visa||{},bc=String(g.bc||'').trim(),fichiers=[],corps=[],n=0;
-  var repere=bc?'BC '+bc:(r.devisRef?'Devis '+r.devisRef:'');
+  var repere=bc?_bcLib(bc):(r.devisRef?'Devis '+r.devisRef:'');
   function sec(titre){ n++; corps.push({type:'section',text:n+' · '+titre}); return n; }
   function paires(a){ return (a||[]).filter(function(x){ return x&&String(x[0]||'').trim()&&String(x[1]||'').trim(); }).map(function(x){ return [rpT(x[0]),rpT(x[1])]; }); }
   var logos=[];
@@ -62115,7 +62121,7 @@ function rpJson(r,ch){
     logos.push({src:'logos/'+l[0]+'.jpg',max_w:l[1],max_h:l[2]}); fichiers.push({dans:'logos/'+l[0]+'.jpg',de:'charte/'+l[0]+'.jpg'});
   });
   var meta={kind:"RAPPORT D'INTERVENTION",pdf_title:'Rapport d\'intervention'+(g.titre?' – '+g.titre:'')+(repere?' – '+repere:''),
-    banner_left:'CALINSTRUM',banner_right:bc?'BC N° '+bc:repere,footer_left:ch.pied||'',footer_right:'Rapport d\'intervention'+(repere?' – '+repere:''),
+    banner_left:'CALINSTRUM',banner_right:bc?_bcLib(bc,'BC N° '):repere,footer_left:ch.pied||'',footer_right:'Rapport d\'intervention'+(repere?' – '+repere:''),
     cover_logos:logos,title:rpT(g.titre||'Rapport d\'intervention'),subtitle:rpT(g.sousTitre||''),
     info_lines:[g.info1,g.info2].filter(function(x){ return String(x||'').trim(); }).map(rpT),
     identification:{left:paires(g.identG),right:paires(g.identD)}};
@@ -62166,7 +62172,7 @@ function rpPy(){
 }
 // Nom du fichier PDF : « Rapport d'intervention BC N° … » (à défaut de BC : le devis). Caractères interdits dans un nom de fichier retirés.
 function rpNomPdf(r){ var bc=String((r.garde||{}).bc||'').trim(),ref=String(r.devisRef||'').trim();
-  return ('Rapport d\'intervention '+(bc?'BC N° '+bc:ref?'Devis '+ref:'')).replace(/[\\\/:*?"<>|]+/g,'-').replace(/\s+/g,' ').trim()+'.pdf'; }
+  return ('Rapport d\'intervention '+(bc?_bcLib(bc,'BC N° '):ref?'Devis '+ref:'')).replace(/[\\\/:*?"<>|]+/g,'-').replace(/\s+/g,' ').trim()+'.pdf'; }
 function rpVuePdf(){ var p=RP.pdf;
   return '<div class="rp-bar"><button class="btn btn-ghost" data-rp="pdfFermer">← Retour</button><b style="font-size:14px">'+esc(p.nom)+'</b><span style="flex:1"></span>'+
     '<button class="btn btn-teal" data-rp="pdfTelecharger">⬇ Enregistrer le PDF</button><button class="btn btn-ghost" data-rp="pdfImprimer">🖨 Imprimer</button></div>'+
@@ -62223,7 +62229,7 @@ function rpListeHtml(){
   var G={},ordre=[];
   L.forEach(function(r){ var k=[r.clientCourt,(r.garde||{}).bc,r.devisRef].join('|'); if(!G[k]){ G[k]=[]; ordre.push(k); } G[k].push(r); });
   return ordre.map(function(k){ var a=G[k][0],g=a.garde||{};
-    var h='<div class="rp-aff"><b>'+esc([a.clientCourt,g.bc?'BC '+g.bc:'',a.devisRef?'Devis '+a.devisRef:''].filter(Boolean).join(' · '))+'</b><br><span>'+esc(g.titre||'')+'</span></div>'+
+    var h='<div class="rp-aff"><b>'+esc([a.clientCourt,g.bc?_bcLib(g.bc):'',a.devisRef?'Devis '+a.devisRef:''].filter(Boolean).join(' · '))+'</b><br><span>'+esc(g.titre||'')+'</span></div>'+
       '<table class="rp-t"><tr><th>Document</th><th>PDF du</th><th>État</th><th>Postes</th><th>Photos</th><th></th></tr>';
     G[k].forEach(function(r){ var n=(r.postes||[]).length,ok=(r.postes||[]).filter(function(p){ return p.etat&&String(p.realisation||'').trim(); }).length,np=rpNbPhotos(r);
       h+='<tr><td>'+(reEtal(r)?'🎯 Étalonnage + installation':'📝 Rapport d\'intervention')+'</td><td>'+(r.pdf&&r.pdf.le?rpDateFR(r.pdf.le):'—')+'</td><td>'+rpBadge(r)+'</td><td>'+ok+' / '+n+' renseigné'+(ok>1?'s':'')+'</td><td>'+np+' photo'+(np>1?'s':'')+'</td>'+
@@ -62238,7 +62244,7 @@ function rpCandidatsHtml(q0,action,sauf){   // sans argument : écran de créati
     .sort(function(a,b){ return sc(b)-sc(a)||String(b.date||'').localeCompare(String(a.date||'')); }).slice(0,15);
   if(!L.length) return '<div class="rp-note">Aucun devis ne correspond.</div>';
   return L.map(function(d){ var bc=rpBC(d).num; return '<button class="rp-cand" data-rp="'+(action||'choisir')+'" data-id="'+esc(d.id)+'"><b>'+esc(rpDevisRef(d))+'</b> — '+esc(String(d.objet||'').slice(0,110))+
-    ' <span style="color:var(--muted)">('+esc(d.status||'')+(bc?', BC '+esc(bc):'')+')</span></button>'; }).join('');
+    ' <span style="color:var(--muted)">('+esc(d.status||'')+(bc?', '+esc(_bcLib(bc)):'')+')</span></button>'; }).join('');
 }
 function rpVueNouveau(){
   var nv=RP.nv,h='<div class="rp-bar"><b style="font-size:14px">Nouveau rapport d\'intervention</b><span style="flex:1"></span><button class="btn btn-ghost" data-rp="annuler">Annuler</button></div>';
@@ -62318,7 +62324,7 @@ function rpOngletTextes(){
     '<span>Cachet</span><div><label><input type="checkbox" data-rp="cachet"'+(v.cachet!==false?' checked':'')+'> Apposer le cachet de signature'+(RP.logos['cachet.jpg']?'':' <span style="color:var(--amber)">(non chargé)</span>')+'</label></div></div></div>';
 }
 function rpVueFiche(){
-  var r=RP.cur,g=r.garde||{},h='<div class="rp-bar"><button class="btn btn-ghost" data-rp="retour">← Rapports</button><b style="font-size:14px">Rapport d\'intervention — '+esc(g.bc?'BC '+g.bc:r.devisRef||'')+'</b>'+rpBadge(r)+
+  var r=RP.cur,g=r.garde||{},h='<div class="rp-bar"><button class="btn btn-ghost" data-rp="retour">← Rapports</button><b style="font-size:14px">Rapport d\'intervention — '+esc(g.bc?_bcLib(g.bc):r.devisRef||'')+'</b>'+rpBadge(r)+
     '<span id="rpEtat" class="rp-note" style="margin:0">'+esc(RP.msg)+'</span><span style="flex:1"></span>'+
     '<button class="btn btn-ghost" data-rp="emis">'+(r.etat==='emis'?'Repasser en brouillon':'Marquer « émis »')+'</button><button class="btn btn-teal" data-rp="produire">📄 Produire le PDF</button></div>';
   if(RP.pdf) h+='<div class="rp-ok">✅ PDF produit'+(RP.pdf.archive?' et archivé':'')+' : <b>'+esc(RP.pdf.nom)+'</b><button class="btn btn-teal btn-sm" data-rp="pdfOuvrir">Ouvrir</button><button class="btn btn-ghost btn-sm" data-rp="pdfTelecharger">Télécharger</button></div>';
@@ -62418,7 +62424,7 @@ var RPA={
     if(navigator.pdfViewerEnabled===false){ RPA.pdfTelecharger(); RP.pdf=null; rpRendre(); return; }
     RP.vue='pdf'; rpRendre(); },
   supprimer:async function(ds){ var r=(RP.liste||[]).find(function(x){ return x.id===ds.id; }); if(!r) return;
-    if(!confirm('Supprimer définitivement ce rapport'+(r.etat==='emis'?' ÉMIS':'')+' ?\n\n'+[r.clientCourt,(r.garde||{}).bc?'BC '+r.garde.bc:'',r.devisRef].filter(Boolean).join(' · ')+'\n'+rpNbPhotos(r)+' photo(s) et le PDF archivé seront supprimés. Cette action ne peut pas être annulée.')) return;
+    if(!confirm('Supprimer définitivement ce rapport'+(r.etat==='emis'?' ÉMIS':'')+' ?\n\n'+[r.clientCourt,(r.garde||{}).bc?_bcLib(r.garde.bc):'',r.devisRef].filter(Boolean).join(' · ')+'\n'+rpNbPhotos(r)+' photo(s) et le PDF archivé seront supprimés. Cette action ne peut pas être annulée.')) return;
     var f=['fiches/'+r.id+'.json','pdf/'+r.id+'.pdf']; (r.postes||[]).forEach(function(p){ (p.photos||[]).forEach(function(x){ f.push(x.f); }); }); rePhotosEtapes(r).forEach(function(x){ f.push(x.f); });
     await rpRm(f); RP.liste=RP.liste.filter(function(x){ return x.id!==r.id; }); rpRendre(); },
   charte:async function(){ await rpSauver(); RP.vue='charte'; rpRendre(); },
@@ -62457,7 +62463,7 @@ function rpDuDevis(d,et){
   var bc=rpBC(d),ref=rpDevisRef(d),court=getClientPrefix(d.client||'');
   return {num:String(d.num||'').trim(),ref:ref,bc:bc.num,court:court,client:String(d.client||''),objet:String(d.objet||'').trim(),
     nom:String(d.adresse||'').split(/\r?\n/)[0].trim()||court,contact:String(d.contact||'').trim(),
-    bcLigne:bc.num?(et?'BC '+bc.num+(bc.date?'  du '+bc.date:''):'N° '+bc.num+(bc.date?' du '+bc.date:'')):'',
+    bcLigne:bc.num?(et?_bcLib(bc.num)+(bc.date?'  du '+bc.date:''):'N° '+bc.num+(bc.date?' du '+bc.date:'')):'',
     refLigne:et?ref+(d.date?'  du '+rpDateFR(d.date):''):'Devis '+ref+(d.date?' du '+rpDateFR(d.date):''),
     texte:'Le présent rapport rend compte des travaux réalisés par CALINSTRUM'+(bc.num?' au titre du bon de commande **N° '+bc.num+'**':'')+', conformément au devis **'+ref+'**.'};
 }
@@ -62599,7 +62605,7 @@ function reCreer(r,d,nv){
   r.etal={operateur:ch.signataire||'',approbateur:ch.signataire||'',dateImp:auj,critere:prec?prec.etal.critere:'0,5',
     etalons:prec&&(prec.etal.etalons||[]).length?JSON.parse(JSON.stringify(prec.etal.etalons)):[{designation:'',modele:'',serie:'',echeance:'',role:''}],tx:[]};
   r.etapes=['État avant travaux','Jour 1','Jour 2','Mise en service'].map(function(t){ return {id:rpId('s'),titre:t,texte:'',points:'',photos:[]}; });
-  r.garde.identG=[['CLIENT',r.garde.info1||''],['SITE',nv.site||''],['BON DE COMMANDE',bc.num?'BC '+bc.num+(bc.date?'  du '+bc.date:''):''],['DEVIS',r.devisRef+(d.date?'  du '+rpDateFR(d.date):'')],
+  r.garde.identG=[['CLIENT',r.garde.info1||''],['SITE',nv.site||''],['BON DE COMMANDE',bc.num?_bcLib(bc.num)+(bc.date?'  du '+bc.date:''):''],['DEVIS',r.devisRef+(d.date?'  du '+rpDateFR(d.date):'')],
     ['PÉRIODE CHANTIER',''],['INTERVENANTS',ch.signataire||''],['DATE DU RAPPORT',auj]];
   r.garde.identD=[];
   r.textes.objetGarde=''; r.textes.materiel=''; r.textes.recos=''; r.textes.docs='';
@@ -62748,13 +62754,13 @@ function reJson(r,ch){
   var vis=[]; rePhotosEtapes(r).forEach(function(ph){ if(ph.garde&&vis.length<2) vis.push({src:img(ph),legende:rpT(ph.legende||'')}); });
   // En-tête des pages et certificats : nom du client et site = lignes « CLIENT » et « SITE » de la page de garde (modifiables dans la fiche).
   var service=String(ch.service||'').replace(/^CALINSTRUM\s*[–—-]\s*/,''),cs=rpClientSite(r);
-  var meta={societe:'CALINSTRUM',bandeau:service?'   ·   '+service:'',pdf_title:'Rapport d\'intervention'+(g.titre?' – '+g.titre:'')+(bc?' – BC '+bc:''),
+  var meta={societe:'CALINSTRUM',bandeau:service?'   ·   '+service:'',pdf_title:'Rapport d\'intervention'+(g.titre?' – '+g.titre:'')+(bc?' – '+_bcLib(bc):''),
     header_title:['Rapport d\'intervention',court,cs.site].filter(plein).join('  ·  '),
-    footer:['Confidentiel '+court,bc?'BC '+bc:'',ref?'Devis '+ref:''].filter(plein).join('  ·  ')+'  ·  Page ',logos:logos,
+    footer:['Confidentiel '+court,bc?_bcLib(bc):'',ref?'Devis '+ref:''].filter(plein).join('  ·  ')+'  ·  Page ',logos:logos,
     garde:{titre:rpT(g.titre||''),ligne1:rpT(g.info1||''),ligne2:rpT(g.sousTitre||''),visuels:vis,
       ident:(g.identG||[]).concat(g.identD||[]).filter(function(x){ return x&&plein(x[0]); }).map(function(x){ return [rpT(x[0]),rpT(x[1])]; }),
       objet:rpParas(t.objetGarde).map(rpT).join('<br/>'),mentions:['Document confidentiel — usage '+rpT(court)+' / CALINSTRUM',rpT(ch.pied||'')].filter(plein)},
-    cert:{tel:ch.tel||'',email:'',client:[cs.nom||court,cs.site].filter(plein).join(' / '),ref:[bc?'BC '+bc:'',ref].filter(plein).join(' · '),pied1:ch.entreprise||'',pied2:ch.tel||'',
+    cert:{tel:ch.tel||'',email:'',client:[cs.nom||court,cs.site].filter(plein).join(' / '),ref:[bc?_bcLib(bc):'',ref].filter(plein).join(' · '),pied1:ch.entreprise||'',pied2:ch.tel||'',
       banc:'Banc : '+(e.etalons||[]).map(function(x){ return [x.designation,x.modele].filter(plein).join(' '); }).filter(plein).join(' + ')}};
   var etal={dossier:{operateur:e.operateur||'',approbateur:e.approbateur||'',date_impression:reIso(e.dateImp),critere:reNum(e.critere)==null?0.5:reNum(e.critere)},
     etalons:(e.etalons||[]).filter(function(x){ return plein(x.designation); }).map(function(x){ return {designation:reBrut(x.designation),modele:reBrut(x.modele),serie:reBrut(x.serie),echeance:reBrut(x.echeance),role:reBrut(x.role)}; }),
