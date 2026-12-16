@@ -7739,6 +7739,7 @@ function _jrMajBadges(){
 }
 // Versions du GRC mises en ligne (onglet « Mises à jour du GRC »), la plus récente d'abord.
 var GRC_MAJ=[
+  ['2026-12-16','📝 Rapports d’étalonnage : dans la liste des informations manquantes, chaque ligne est cliquable et mène droit au champ à remplir ; « Compléter la suivante » les enchaîne. L’encadré « Objet » se remplit maintenant dans l’onglet « Page de garde ».'],
   ['2026-12-16','🙈 Mode privé : les montants de la fenêtre « factures liées » d’un devis, de « Lier autre » et de la recherche par référence externe sont maintenant floutés, ainsi que les montants abrégés (650K, 2 M). Ces fenêtres affichent aussi les montants arrondis, avec les espaces entre les milliers.'],
   ['2026-12-01','🍩 Factures : un clic sur « Pré-facturées », « En attente » ou « En retard » dans le pipeline fait aussi suivre le donut, comme sur la page Devis : montants par mois, total égal à la barre cliquée. Un clic sur un mois du donut ouvre ce mois dans la liste sans changer de statut.'],
   ['2026-11-30','🧮 Devis et factures : une ligne chiffrée avec des sous-lignes « inclus », restée marquée « tâche » sans bandeau, est de nouveau comptée dans le total recalculé. Le contrôle avant PDF ne signale plus un faux écart, et la facture tirée du devis reprend le bon montant.'],
@@ -62056,7 +62057,7 @@ function rpIndex(r){
 function rpOuvrirSection(){ document.body.classList.remove('rp-menu'); rpRendre(); if(!RP.liste) rpActualiser(); }
 
 // ---------- enregistrement de la fiche ----------
-function rpModif(){ if(!RP.cur) return; RP.sale=true; rpEtat('Modification en cours…'); clearTimeout(RP.timer); RP.timer=setTimeout(rpSauver,1200); }
+function rpModif(){ if(!RP.cur) return; RP.sale=true; reManquesMaj(); rpEtat('Modification en cours…'); clearTimeout(RP.timer); RP.timer=setTimeout(rpSauver,1200); }
 async function rpSauver(){
   clearTimeout(RP.timer); var r=RP.cur; if(!r||!RP.sale) return;
   if(RP.enCours){ RP.timer=setTimeout(rpSauver,500); return; }
@@ -62310,6 +62311,7 @@ function rpOngletGarde(){
     '<span>Sous-titre</span><div><input class="form-input" data-rpi="garde.sousTitre" value="'+esc(g.sousTitre)+'"></div>'+
     '<span>Ligne d\'information 1</span><div><input class="form-input" data-rpi="garde.info1" value="'+esc(g.info1)+'"></div>'+
     '<span>Ligne d\'information 2</span><div><input class="form-input" data-rpi="garde.info2" value="'+esc(g.info2)+'"></div></div></div>'+
+    (reEtal(RP.cur)?'<div class="card"><b>Encadré « Objet »</b><textarea class="form-textarea" style="margin-top:8px" rows="3" data-rpi="textes.objetGarde" placeholder="à compléter">'+esc(RP.cur.textes.objetGarde||'')+'</textarea><div class="rp-note">Imprimé en bas de la page de garde. Une ligne vide sépare deux paragraphes. Un mot entre ** et ** est écrit en gras.</div></div>':'')+
     '<div class="g2">'+rpIdentHtml('G','Bloc d\'identification — colonne de gauche')+rpIdentHtml('D','Bloc d\'identification — colonne de droite')+'</div>'+
     '<div class="card"><div class="rp-bar"><b>Logos de la page de garde</b><span style="flex:1"></span><button class="btn btn-ghost btn-sm" data-rp="charte">🖼 Logos et cachet</button></div>'+
     '<div class="rp-kv">'+l('calinstrum','CALINSTRUM')+l('client_'+rpSafe(c),'Client '+esc(c))+l('groupe_'+rpSafe(c),'Groupe (facultatif)')+'</div></div>';
@@ -62543,8 +62545,14 @@ Object.assign(RPA,{
 #page-rapports .re-choix small{display:block;color:var(--muted);margin-top:4px;font-size:11px}
 #page-rapports .re-manq{border:1px solid rgba(249,115,22,.45);border-left:3px solid var(--orange);border-radius:6px;padding:8px 12px;margin-bottom:10px;background:rgba(249,115,22,.06);font-size:11.5px}
 #page-rapports .re-manq summary{cursor:pointer;font-weight:700;color:var(--orange)}
-#page-rapports .re-manq ul{margin:6px 0 0;padding-left:18px;columns:2}
-@media(max-width:820px){#page-rapports .re-g4{grid-template-columns:1fr 1fr}#page-rapports .re-manq ul{columns:1}}
+#page-rapports .re-manq ul{margin:6px 0 0;padding-left:18px;display:grid;grid-template-columns:1fr 1fr;gap:0 24px;max-height:20vh;overflow:auto}
+#page-rapports .re-lien{background:none;border:0;padding:2px 0;color:var(--text);font:inherit;text-align:left;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+#page-rapports .re-lien:hover{color:var(--teal)}
+#page-rapports .re-lien.fait{text-decoration:line-through;color:var(--muted)}
+#page-rapports .re-lien.fait::before{content:'✓ ';color:var(--teal)}
+#page-rapports .re-cible{outline:2px solid var(--orange)!important;outline-offset:2px}
+@media(min-width:821px){#page-rapports .re-manq{position:sticky;top:46px;z-index:6;background:linear-gradient(rgba(249,115,22,.06),rgba(249,115,22,.06)),var(--bg)}}
+@media(max-width:820px){#page-rapports .re-g4{grid-template-columns:1fr 1fr}#page-rapports .re-manq ul{grid-template-columns:1fr}}
 </style>
 <script>
 /* ════════════════════════════════════════════════════════════════════════════════════════
@@ -62609,28 +62617,46 @@ function reCreer(r,d,nv){
 }
 
 // ---------- ce qui manque : listé avant le PDF, écrit « à compléter » dedans, jamais inventé ----------
-function reManques(r){
-  var e=r.etal,g=r.garde||{},m=[];
-  if(reVide(g.titre)) m.push('Page de garde : titre');
-  (g.identG||[]).concat(g.identD||[]).forEach(function(x){ if(x&&!reVide(x[0])&&reVide(x[1])) m.push('Page de garde : '+x[0]); });
-  if(reVide((r.textes||{}).objetGarde)) m.push('Textes : encadré « Objet » de la page de garde');
-  if(reVide((r.textes||{}).objet)) m.push('Textes : objet du rapport');
-  if(reVide(e.operateur)) m.push('Étalonnage : réalisé par'); if(reVide(e.approbateur)) m.push('Étalonnage : approuvé par'); if(reVide(e.dateImp)) m.push('Étalonnage : date d\'impression des certificats');
-  if(!(e.etalons||[]).some(function(x){ return !reVide(x.designation); })) m.push('Étalonnage : étalons utilisés');
-  if(!e.tx.length) m.push('Étalonnage : aucun transmetteur');
-  e.tx.forEach(function(t,i){ var n=reVide(t.tag)?'Transmetteur '+(i+1):t.tag;
+// Chaque manque dit où il se remplit : t = libellé, o = onglet, c = champ, tid / pid = transmetteur / poste, a = autre écran.
+function reManquesListe(r){
+  var e=r.etal,g=r.garde||{},m=[],I=function(k){ return '[data-rpi="'+k+'"]'; },P=function(t,o,c,x){ m.push(Object.assign({t:t,o:o,c:c},x||{})); };
+  if(reVide(g.titre)) P('Page de garde : titre','garde',I('garde.titre'));
+  [['G',g.identG],['D',g.identD]].forEach(function(c){ (c[1]||[]).forEach(function(x,i){ if(x&&!reVide(x[0])&&reVide(x[1])) P('Page de garde : '+x[0],'garde',I('ident')+'[data-col="'+c[0]+'"][data-i="'+i+'"][data-j="1"]'); }); });
+  if(reVide((r.textes||{}).objetGarde)) P('Page de garde : encadré « Objet »','garde',I('textes.objetGarde'));
+  if(reVide((r.textes||{}).objet)) P('Textes : objet du rapport','textes',I('textes.objet'));
+  if(reVide(e.operateur)) P('Étalonnage : réalisé par','etal',I('re.d.operateur')); if(reVide(e.approbateur)) P('Étalonnage : approuvé par','etal',I('re.d.approbateur')); if(reVide(e.dateImp)) P('Étalonnage : date d\'impression des certificats','etal',I('re.d.dateImp'));
+  if(!(e.etalons||[]).some(function(x){ return !reVide(x.designation); })) P('Étalonnage : étalons utilisés','etal',(e.etalons||[]).length?I('re.e.0.designation'):'[data-rp="reEtalonAjout"]');
+  if(!e.tx.length) P('Étalonnage : aucun transmetteur','etal','[data-rp="reTxAjout"]');
+  e.tx.forEach(function(t,i){ var n=reVide(t.tag)?'Transmetteur '+(i+1):t.tag,x={tid:t.id};
     [['tag','repère'],['serie','n° de série'],['cert','n° de certificat'],['date','date d\'étalonnage'],['unite','unité'],['constructeur','constructeur'],['modele','modèle'],['service','service'],['emplacement','emplacement']]
-      .forEach(function(k){ if(reVide(t[k[0]])) m.push(n+' : '+k[1]); });
-    if(!reCalc(t,e.critere).ok) m.push(n+' : relevés 5 points incomplets (pas de certificat)'); });
-  (r.postes||[]).forEach(function(p){ if(reVide(p.realisation)) m.push('Poste '+p.num+' : réalisation'); if(!p.etat) m.push('Poste '+p.num+' : état'); });
-  if(!RP.logos['certificat.jpg']) m.push('Logos et cachet : logo des certificats');
-  if(!RP.logos['signature.jpg']) m.push('Logos et cachet : signature d\'approbation');
+      .forEach(function(k){ if(reVide(t[k[0]])) P(n+' : '+k[1],'etal',I('re.t.'+k[0]),x); });
+    if(!reCalc(t,e.critere).ok){ var c=reVide(t.lrv)?'re.t.lrv':reVide(t.urv)?'re.t.urv':'';
+      RE_PCT.forEach(function(p,j){ ['pm','im','pd','id'].forEach(function(k){ if(!c&&reVide((t.pts[j]||{})[k])) c='re.m.'+j+'.'+k; }); });
+      P(n+' : relevés 5 points incomplets (pas de certificat)','etal',I(c||'re.m.0.pm'),x); } });
+  (r.postes||[]).forEach(function(p){ if(reVide(p.realisation)) P('Poste '+p.num+' : réalisation','postes',I('poste.realisation'),{pid:p.id}); if(!p.etat) P('Poste '+p.num+' : état','postes','[data-rp="etat"]',{pid:p.id}); });
+  if(!RP.logos['certificat.jpg']) m.push({t:'Logos et cachet : logo des certificats',a:'charte',c:'[data-rp="logo"][data-slot="certificat"]'});
+  if(!RP.logos['signature.jpg']) m.push({t:'Logos et cachet : signature d\'approbation',a:'charte',c:'[data-rp="logo"][data-slot="signature"]'});
   return m;
 }
+function reManques(r){ return reManquesListe(r).map(function(x){ return x.t; }); }
+function reManquesTitre(n){ return '⚠ '+n+' information'+(n>1?'s manquantes':' manquante')+' — écrite'+(n>1?'s':'')+' « à compléter » dans le PDF tant qu\'elle'+(n>1?'s ne sont pas remplies':' n\'est pas remplie'); }
 function reManquesHtml(r){
-  var m=reManques(r); if(!m.length) return '<div class="rp-ok" id="reManq">✅ Rien ne manque : le rapport peut être produit et émis.</div>';
-  return '<details class="re-manq" id="reManq"><summary>⚠ '+m.length+' information'+(m.length>1?'s manquantes':' manquante')+' — écrite'+(m.length>1?'s':'')+' « à compléter » dans le PDF tant qu\'elle'+(m.length>1?'s ne sont pas remplies':' n\'est pas remplie')+'</summary><ul>'+
-    m.map(function(x){ return '<li>'+esc(x)+'</li>'; }).join('')+'</ul></details>';
+  var m=RP.manq=reManquesListe(r); if(!m.length) return '<div class="rp-ok" id="reManq">✅ Rien ne manque : le rapport peut être produit et émis.</div>';
+  return '<details class="re-manq" id="reManq"'+(RP.manqFerme?'':' open')+' ontoggle="RP.manqFerme=!this.open"><summary><span id="reManqT">'+reManquesTitre(m.length)+'</span> <button class="btn btn-teal btn-sm" data-rp="reSuivant">Compléter la suivante →</button></summary><ul>'+
+    m.map(function(x,i){ return '<li><button class="re-lien" data-rp="reAller" data-i="'+i+'" title="Aller à ce champ">'+esc(x.t)+'</button></li>'; }).join('')+'</ul></details>';
+}
+// Pendant la saisie : les lignes remplies sont barrées sur place (la page ne bouge pas sous le curseur).
+function reManquesMaj(){
+  var z=document.getElementById('reManq'),r=RP.cur; if(!z||!reEtal(r)) return;
+  var m=reManques(r),B=[].slice.call(z.querySelectorAll('.re-lien'));
+  if(!m.length||!B.length||m.some(function(t){ return !(RP.manq||[]).some(function(x){ return x.t===t; }); })){ z.outerHTML=reManquesHtml(r); return; }
+  B.forEach(function(b){ b.classList.toggle('fait',m.indexOf(RP.manq[+b.getAttribute('data-i')].t)<0); });
+  document.getElementById('reManqT').textContent=reManquesTitre(m.length);
+}
+function reAller(x){
+  if(!x) return; RP.manqVu=x.t; if(x.a) RP.vue=x.a; else { RP.vue='fiche'; RP.onglet=x.o; if(x.tid) RP.tid=x.tid; if(x.pid) RP.pid=x.pid; }
+  rpRendre(); var el=document.querySelector('#page-rapports '+x.c); if(!el) return;
+  el.scrollIntoView({block:'center'}); el.focus({preventScroll:true}); el.classList.add('re-cible'); setTimeout(function(){ el.classList.remove('re-cible'); },2500);
 }
 
 // ---------- onglet « Étalonnage » ----------
@@ -62704,7 +62730,7 @@ function reOngletChantier(){
 // ---------- onglet « Textes et visa » de ce modèle ----------
 function reOngletTextes(){
   var t=RP.cur.textes,v=RP.cur.visa,ta=function(k,lab,rows,aide){ return '<label class="rp-l">'+lab+'</label><textarea class="form-textarea" rows="'+rows+'" data-rpi="textes.'+k+'">'+esc(t[k]||'')+'</textarea>'+(aide?'<div class="rp-note">'+aide+'</div>':''); };
-  return '<div class="card">'+ta('objetGarde','Encadré « Objet » de la page de garde',3,'Une ligne vide sépare deux paragraphes. Un mot entre ** et ** est écrit en gras.')+ta('objet','Objet du rapport',5)+
+  return '<div class="card">'+ta('objet','Objet du rapport',5,'Une ligne vide sépare deux paragraphes. Un mot entre ** et ** est écrit en gras. L\'encadré « Objet » de la première page se remplit dans l\'onglet « Page de garde ».')+
     ta('materiel','Matériel associé (une ligne = une puce, facultatif)',3)+ta('banc','Étalonnage — moyens (texte proposé, à relire)',2)+
     ta('protocole','Étalonnage — protocole (une ligne = une puce ; texte proposé, à relire)',4,'Le critère de conformité et la mention des certificats s\'ajoutent tout seuls à la suite.')+
     ta('conclusion','Conclusions',5)+ta('recos','Recommandations (une ligne = une puce, facultatif)',3)+ta('docs','Autres documents de référence (une ligne = un document, facultatif)',2,'Le bon de commande, le devis et l\'annexe des certificats sont cités automatiquement.')+'</div>'+
@@ -62836,6 +62862,11 @@ function reSaisie(k,el){
 }
 function rePh(ds){ var s=reEtape(ds.id); return {s:s,ph:s?(s.photos||[]).find(function(p){ return p.id===ds.pid; })||null:null}; }
 Object.assign(RPA,{
+  reAller:function(ds){ reAller((RP.manq||[])[+ds.i]); },
+  // La suivante dans l'ordre de la liste, après le champ où l'on est ; arrivé au bout, on reprend au début.
+  reSuivant:function(){ var L=reManquesListe(RP.cur),d=RP.manqVu,i=L.findIndex(function(x){ return x.t===d; }),A=RP.manq||[],p=A.findIndex(function(x){ return x.t===d; }),n;
+    if(i>=0) n=L[(i+1)%L.length]; else n=A.slice(p+1).map(function(x){ return L.find(function(y){ return y.t===x.t; }); }).find(Boolean)||L[0];
+    reAller(n); },
   reModele:function(ds){ RP.nv.modele=ds.v; rpRendre(); },
   reImport:function(){ document.getElementById('reFileXlsx').click(); },
   reEtalonAjout:function(){ RP.cur.etal.etalons.push({designation:'',modele:'',serie:'',echeance:'',role:''}); rpModif(); rpRendre(); },
