@@ -7739,6 +7739,7 @@ function _jrMajBadges(){
 }
 // Versions du GRC mises en ligne (onglet « Mises à jour du GRC »), la plus récente d'abord.
 var GRC_MAJ=[
+  ['2026-12-19','📅 Pré-facture passée « Livré » ou « Réceptionné PV » : la date de la facture devient celle du jour du changement (ou la date de la phase saisie sur le devis), échéance recalculée. Elle ne naît plus « en retard ».'],
   ['2026-12-17','🧾 Nom du PDF d’une facture : plus de « BC BC_… » quand le numéro du client commence déjà par BC. Même correction dans l’objet automatique, les rapports et le suivi des commandes.'],
   ['2026-12-17','🧾 Factures avec TGC : le bandeau rouge « Écart avec le devis lié » ne s’affiche plus à tort. Il comparait le HT du devis au TTC de la facture ; il compare maintenant les deux en HT. Réimporter un PDF Emerson ou ACT dans un devis recalcule aussi la TGC.'],
   ['2026-12-16','📝 Rapports d’étalonnage : dans la liste des informations manquantes, chaque ligne est cliquable et mène droit au champ à remplir ; « Compléter la suivante » les enchaîne. L’encadré « Objet » se remplit maintenant dans l’onglet « Page de garde ».'],
@@ -9672,12 +9673,15 @@ function setSUIVIPhase(id,newPhase,opts){
     // envoyé), plus aujourd'hui : deux pré-factures datées et envoyées un jour,
     // passées émises plus tard, auraient reçu une date d'envoi et une échéance fausses.
     var _faE=(DB.factures||[]).find(function(x){return x.id===(inv._factureId||inv.grcFactureId||inv.id);});
-    var _dE=opts.dateEnvoi||(_faE&&_faE.date)||td();
+    // [19/12/2026] Une pré-facture ne part jamais chez le client : elle est émise le
+    // jour où elle change de phase. Sa date (celle de la réservation du numéro) suit.
+    // Seule l'impression d'une pré-facture (opts.dateEnvoi) garde la date imprimée.
+    var _dE=opts.dateEnvoi||td();
     var _echAuto=_echeanceFacture(_dE,_faE?_faE.delai:'');
-    if(opts.sansQuestion || confirm('🎉 La facture '+inv.num+' passe en phase "'+PHASES[newPhase].label+'".\n\nLa considérer comme officiellement émise le '+fD(_dE)+(_faE&&_faE.date===_dE?' (date de la facture, celle imprimée)':'')+' ?\n\n• Date d\'envoi = '+fD(_dE)+'\n• Échéance = '+fD(_echAuto)+' (30 jours fin de mois)\n• Statut = En attente de paiement')){
+    if(opts.sansQuestion || confirm('🎉 La facture '+inv.num+' passe en phase "'+PHASES[newPhase].label+'".\n\nLa considérer comme officiellement émise le '+fD(_dE)+(_faE&&_faE.date&&_faE.date!==_dE?' (date de la facture : '+fD(_faE.date)+' → '+fD(_dE)+')':'')+' ?\n\n• Date d\'envoi = '+fD(_dE)+'\n• Échéance = '+fD(_echAuto)+' (30 jours fin de mois)\n• Statut = En attente de paiement')){
       inv.dateEnvoi=_dE;
       inv.dateButoir=_echAuto;
-      if(_faE) _faE.dateButoir=_echAuto;
+      if(_faE){ _faE.date=_dE; _faE.dateButoir=_echAuto; }
       if(inv.statut!=='paid'&&inv.statut!=='partial')inv.statut='pending';
     }
   }
@@ -10196,6 +10200,11 @@ function propagateDevisPhaseToFacture(d){
         // Si dateEnvoi vide, on la fixe à la date de la phase devis ou aujourd'hui
         if(!fa.date && !fa.dateEnvoi){
           fa.date=current.date||td();
+        }
+        // [19/12/2026] Pré-facture émise par son devis : datée du jour de la phase.
+        if(PHASES[oldFP] && PHASES[oldFP].billed===false && PHASES[facturePhaseKey] && PHASES[facturePhaseKey].billed===true){
+          fa.date=current.date||td();
+          fa.dateButoir=_echeanceFacture(fa.date,fa.delai);
         }
         // Synchroniser le miroir Suivi
         if(typeof syncFactureToSuivi==='function') syncFactureToSuivi(fa);
