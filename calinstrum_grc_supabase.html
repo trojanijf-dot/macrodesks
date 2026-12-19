@@ -1146,6 +1146,7 @@ body.has-dashboard-bg #page-dashboard .metric{
     <span id="topSubtitle" class="no-pm-blur" style="font-size:11px;color:var(--muted-soft);font-weight:400;display:none"></span>
   </div>
   <button class="btn btn-ghost btn-sm no-print" id="grcBtnActualiser" onclick="grcActualiser()" style="margin-left:14px;margin-right:6px" title="Réaffiche cette page avec les données à jour, sans recharger l'application ni redemander le code"><span class="ico-classic">🔄</span><i class="ti ti-refresh ico-pro"></i> <span id="grcActualiserLib">Actualiser</span></button>
+  <button class="btn btn-ghost btn-sm no-print" id="wgBtnTop" onclick="ouvrirEnvoiWidget()" style="margin-right:6px" title="Envoyer les changements au widget Android : devis, étapes, factures, règlements">📲<span id="wgBadge" style="display:none;margin-left:5px;background:var(--teal);color:#04121a;border-radius:8px;padding:0 5px;font-size:10px;font-weight:700"></span></button>
   <button class="btn btn-ghost btn-sm no-print" id="grcBtnRecherche" onclick="ouvrirRechercheGlobale()" style="margin-right:auto" title="Rechercher un numéro : BC client, devis, facture, PO ou BL (Ctrl+K)">🔎 Rechercher</button>
   <div class="no-print" style="display:flex;gap:8px;align-items:center">
     <div id="alert-pill" class="pill pill-red" style="display:none;cursor:pointer;user-select:none" onclick="goToAlerts()" title="Cliquer pour voir les factures en retard ou à échéance proche"><div class="dot"></div><span id="alert-count">0 alertes</span></div>
@@ -5133,6 +5134,7 @@ function saveDB(){
   //    En cas d'échec réseau : ne casse rien, le filet local fait foi et le push
   //    sera retenté au prochain saveDB() (ou via l'autosave 30s déjà en place).
   try{ if(typeof _supaSyncSchedule==='function') _supaSyncSchedule(); }catch(e){ console.warn('supabase schedule failed:',e); }
+  try{ if(typeof _wgApresSave==='function') _wgApresSave(); }catch(e){}
   // 3) Journal d'activité (comparaison regroupée, cf _jrCapturer).
   try{ if(typeof _jrPlanifier==='function') _jrPlanifier(); }catch(e){}
   // 4) Verrou des factures émises : empreinte posée dès qu'une facture devient émise.
@@ -7739,6 +7741,7 @@ function _jrMajBadges(){
 }
 // Versions du GRC mises en ligne (onglet « Mises à jour du GRC »), la plus récente d'abord.
 var GRC_MAJ=[
+  ['2026-12-20','📲 Nouveau bouton en haut : « Envoyer au widget ». Il prépare pour le widget Android les devis, leurs étapes, BC client, PO et pré-facture, et les factures à encaisser, en TTC. Seuls les changements partent ; une pastille compte ce qui reste à envoyer et le GRC propose l’envoi après chaque enregistrement.'],
   ['2026-12-19','📅 Pré-facture passée « Livré » ou « Réceptionné PV » : la date de la facture devient celle du jour du changement (ou la date de la phase saisie sur le devis), échéance recalculée. Elle ne naît plus « en retard ».'],
   ['2026-12-17','🧾 Nom du PDF d’une facture : plus de « BC BC_… » quand le numéro du client commence déjà par BC. Même correction dans l’objet automatique, les rapports et le suivi des commandes.'],
   ['2026-12-17','🧾 Factures avec TGC : le bandeau rouge « Écart avec le devis lié » ne s’affiche plus à tort. Il comparait le HT du devis au TTC de la facture ; il compare maintenant les deux en HT. Réimporter un PDF Emerson ou ACT dans un devis recalcule aussi la TGC.'],
@@ -8049,6 +8052,210 @@ function _remplirBCClientCanonique(numExtrait,dateIso){
   if(elD && d && !String(elD.value||'').trim()){ elD.value=d; pose=true; }
   return pose;
 }
+
+// =============================================================================
+// WIDGET ANDROID « Suivi GRC » — envoi des changements [20/12/2026]
+// Le widget du téléphone n'a aucun accès au GRC : le GRC écrit des lignes de texte
+// au format du widget, que l'on PARTAGE (GRC ouvert sur le téléphone) ou COPIE puis
+// colle dans le « + » du widget. Seul ce qui a changé depuis le dernier envoi part
+// (mémoire de CET appareil, localStorage). Rien n'est modifié dans les données.
+// Format du widget : un document par ligne, « ; » entre les lignes, 10 documents et
+// 500 caractères au plus par envoi, le numéro en premier mot (il sert de clé).
+// =============================================================================
+var WG_CLE='grc_widget_envoye', WG_MAX_DOCS=10, WG_MAX_CAR=500;
+var WG_ETAPE={po_emerson:'po',production:'prod',sortie_usine:'kalgin',transit_aus:'transit',receptionne:'act',livre_client:'livré',debut_chantier:'début',fin_chantier_pv:'pv'};
+// Mots que le widget lit comme des mots-clés : un nom de client égal à l'un d'eux serait mal lu.
+var WG_MOTS=/^(p|f|presta|prestation|fourn|fourniture|devis|dv|dev|facture|fact|fa|fac|xpf|cfp|accept[ée]|valid[ée]|gagn[ée]|refus[ée]|perdu|annul[ée]|pay[ée]e?|r[ée]gl[ée]e?|envoy[ée]|attente|factur[ée]e?|d[ée]but|fin|pv|po|prod|production|kalgin|transit|acheminement|act|re[çc]u|douane|d[ée]douan[ée]|livr[ée])$/i;
+function _wgMot(s){ return String(s==null?'':s).replace(/[;"“”«»]/g,'').replace(/\s+/g,' ').trim(); }
+// Un numéro est UN mot pour le widget : « ABC SNC-F001 » part en « ABC_SNC-F001 ».
+function _wgNum(n){ return _wgMot(n).replace(/\s*\/\s*/g,'/').replace(/ /g,'_').slice(0,24); }
+// La SOCIÉTÉ seule (« SOC - Prénom NOM » → « SOC »), en UN mot (espaces → « - »),
+// suffixée d'un point si elle ressemble à un mot-clé du widget.
+function _wgClient(c){
+  var t=_wgMot(String(c==null?'':c).split(/\s+[-–—]\s+/)[0]).replace(/ /g,'-').slice(0,40);
+  if(t && (WG_MOTS.test(t) || /^[\d.]+$/.test(t) || /^\d{1,3}j(ours)?$/i.test(t) || /^\d{1,2}[\/.]\d{1,2}/.test(t))) t+='.';
+  return t;
+}
+function _wgDate(iso){ iso=String(iso||''); return /^\d{4}-\d{2}-\d{2}/.test(iso)?fD(iso.slice(0,10)):''; }
+function _wgMontant(n){ n=Math.round(Number(n)||0); return n>=100?String(n):''; }
+function _wgObjet(o){ o=_wgMot(o); return o?'"'+o.slice(0,40).trim()+'"':''; }
+// PO CALINSTRUM rattaché au document (documents liés) : le PO d'origine avant un PO de remplacement.
+function _wgPO(cle){
+  var g=(typeof _docGraphe==='function'?_docGraphe():{})[cle]||{}, pos=[];
+  Object.keys(g).forEach(function(k){
+    if(k.slice(0,3)!=='BC:') return;
+    var b=(DB.bcs||[]).find(function(x){ return x && String(x.id)===k.slice(3); });
+    if(b && b.num) pos.push(b);
+  });
+  pos.sort(function(a,b){ return (a.remplacement?1:0)-(b.remplacement?1:0); });
+  return pos.length?pos[0].num:'';
+}
+// Tous les documents que le widget doit connaître, avec la ligne qui les décrit.
+function _wgDocs(){
+  var out={}, auj=td(), l=new Date(); l.setDate(l.getDate()-46);
+  var lim=_isoJour(l);   // devis envoyés : 1 mois de validité + 15 jours en rouge
+  var T={encaisser:0,retard:0,nRetard:0,nFa:0,facturer:0,nAcc:0,attente:0,nAtt:0};
+  var met=function(num,mots,x){ x.ligne=mots.filter(Boolean).join(' '); x.num=num; out[num]=x; };
+  (DB.devis||[]).forEach(function(d){
+    if(!d || !d.num || (typeof _dvIsSuperseded==='function' && _dvIsSuperseded(d))) return;
+    var s=String(d.status||'').trim(), num=_wgNum(d.num);
+    if(s==='Facturé'){ met(num,[num,'facturé'],{ferme:true,t:'dv',quoi:'facturé → sort du widget'}); return; }
+    if(s==='Refusé'){ met(num,[num,'refusé'],{ferme:true,t:'dv',quoi:'refusé → sort du widget'}); return; }
+    if(s!=='Envoyé' && s!=='Accepté') return;
+    var nat=_typeEstPrestation(d.type)?'presta':'fourn';
+    if(s==='Envoyé'){
+      if(!d.date || String(d.date).slice(0,10)<lim) return;
+      var m0=Number(d.ttc)||0; T.attente+=m0; T.nAtt++;
+      met(num,[num,'devis',nat,_wgObjet(d.objet),_wgDate(d.date),_wgMontant(m0),_wgClient(d.client)],{t:'dv',montant:m0,quoi:'devis envoyé'});
+      return;
+    }
+    // Accepté : le montant à venir est celui de sa (ses) pré-facture(s) ; une mère
+    // d'acomptes ne compte que ce qui n'a pas encore été facturé par ses acomptes.
+    var fas=[]; try{ fas=_findLinkedFactures(d).factures||[]; }catch(e){}
+    var pre=fas.filter(function(f){ return f && isPrebilled(f); });
+    pre=pre.filter(function(f){ return !(f.parentId!=null && pre.some(function(m){ return String(m.id)===String(f.parentId); })); });
+    var montant=0, pf='';
+    pre.forEach(function(f){
+      var ac=_faAcomptesDeMere(f);
+      montant+=ac.length?Math.max(0,(Number(f.ttc)||0)-ac.filter(function(a){ return !isPrebilled(a); }).reduce(function(s2,a){ return s2+(Number(a.ttc)||0); },0)):(Number(f.ttc)||0);
+      if(!pf) pf=f.num;
+    });
+    if(!pre.length) montant=Number(d.ttc)||0;
+    var cur=null; try{ cur=_getCurrentPhase(d); }catch(e){}
+    var etape=(cur && WG_ETAPE[cur.phase])||'';
+    if(nat==='fourn' && etape!=='livré' && pre.some(function(f){ return _phaseEffective(f)==='douane'; })) etape='douane';
+    var bc=_wgNum(_dvBCClientNum(d)), po=nat==='fourn'?_wgNum(_wgPO('DV:'+d.id)):'';
+    T.facturer+=montant; T.nAcc++;
+    met(num,[num,'devis',nat,_wgObjet(d.objet),_wgDate(d.date),_wgMontant(montant),bc?'bc='+bc:'accepté',po?'po='+po:'',pf?'pf='+_wgNum(pf):'',etape,_wgClient(d.client)],
+        {t:'dv',montant:montant,quoi:'accepté'+(etape?' · étape '+etape:'')});
+  });
+  var R=_reglParFacture();
+  (DB.factures||[]).forEach(function(f){
+    if(!f || !f.num || isPrebilled(f) || _faAcomptesDeMere(f).length) return;
+    var L=R[f.id]; if(!L) return;
+    var num=_wgNum(f.num);
+    if(!(L.reste>0)){ met(num,[num,'payée'],{ferme:true,t:'fa',quoi:'payée → sort du widget'}); return; }
+    var dvs=[]; try{ dvs=_faDevisLies(f)||[]; }catch(e){}
+    var dv=dvs[0]&&dvs[0].num?dvs[0].num:(f.dvlie||''), bc=_wgNum(_faBCNum(f)), po=_wgNum(_wgPO('FA:'+f.id));
+    var retard=L.retard>0;
+    T.encaisser+=L.reste; T.nFa++; if(retard){ T.retard+=L.reste; T.nRetard++; }
+    // Pas de case « devis » dans le widget : le devis lié passe dans pf=.
+    met(num,[num,'facture',/^Fourniture\s+(Mat[ée]riel|REAPPRO)\s+BC/i.test(f.objet||'')?'':_wgObjet(f.objet),_wgDate(f.date),_wgDate(L.ech),_wgMontant(L.reste),bc?'bc='+bc:'',po?'po='+po:'',dv?'pf='+_wgNum(dv):'',_wgClient(f.client)],
+        {t:'fa',montant:L.reste,retard:retard,quoi:retard?'en retard de '+L.retard+' j':'à encaisser, échéance '+_wgDate(L.ech)});
+  });
+  return {docs:out,tot:T};
+}
+function _wgMemoire(){ try{ return JSON.parse(localStorage.getItem(WG_CLE)||'{}')||{}; }catch(e){ return {}; } }
+function _wgMarquer(docs){
+  var m=_wgMemoire(); docs.forEach(function(x){ m[x.num]=x.ligne; });
+  try{ localStorage.setItem(WG_CLE,JSON.stringify(m)); }catch(e){}
+}
+// Ce qui part : les documents nouveaux ou changés ; une clôture (payée, facturé,
+// refusé) seulement pour un document que le widget a déjà reçu.
+function _wgAEnvoyer(tout){
+  var D=_wgDocs(), m=_wgMemoire(), liste=[];
+  Object.keys(D.docs).forEach(function(num){
+    var x=D.docs[num];
+    if(x.ferme){ if(m[num]!=null && m[num]!==x.ligne) liste.push(x); return; }
+    if(tout || m[num]!==x.ligne) liste.push(x);
+  });
+  var rang=function(x){ return x.ferme?4:x.t==='fa'?(x.retard?0:1):(/^accepté/.test(x.quoi)?2:3); };
+  liste.sort(function(a,b){ return rang(a)-rang(b); });
+  return {liste:liste,tot:D.tot};
+}
+function _wgPaquets(liste){
+  var P=[], cur=[], n=0;
+  liste.forEach(function(x){
+    var add=(cur.length?3:0)+x.ligne.length;
+    if(cur.length && (cur.length>=WG_MAX_DOCS || n+add>WG_MAX_CAR)){ P.push(cur); cur=[]; n=0; add=x.ligne.length; }
+    cur.push(x); n+=add;
+  });
+  if(cur.length) P.push(cur);
+  return P.map(function(p){ return {docs:p,texte:p.map(function(x){ return x.ligne; }).join(' ; ')}; });
+}
+var _wgEtat={tout:false,paquets:[]};
+function ouvrirEnvoiWidget(){ var t=document.getElementById('wgToast'); if(t) t.remove(); _wgEtat.tout=false; _wgRendre(); }
+function fermerEnvoiWidget(){ var o=document.getElementById('wgOverlay'); if(o) o.remove(); _wgBadge(true); }
+function wgToutRenvoyer(c){ _wgEtat.tout=!!c.checked; _wgRendre(); }
+function _wgRendre(){
+  var A=_wgAEnvoyer(_wgEtat.tout), P=_wgPaquets(A.liste), T=A.tot; _wgEtat.paquets=P;
+  var ov=document.getElementById('wgOverlay');
+  if(!ov){
+    ov=document.createElement('div'); ov.id='wgOverlay'; ov.className='no-print';
+    ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9000;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:40px 12px';
+    ov.addEventListener('click',function(e){ if(e.target===ov) fermerEnvoiWidget(); });
+    document.body.appendChild(ov);
+  }
+  var kpi=function(l,v,s){ return '<div style="background:rgba(0,0,0,.2);border:1px solid var(--border);border-radius:8px;padding:8px 10px"><div style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em">'+l+'</div>'+
+    '<div data-money style="font-family:var(--mono);font-size:15px;font-weight:600;margin-top:2px">'+fNloc(v)+'</div><div style="font-size:10.5px;color:var(--muted)">'+s+'</div></div>'; };
+  var lien=function(lg){ var o=[]; [['bc','BC'],['po','PO'],['pf','']].forEach(function(k){ var m=lg.match(new RegExp('(?:^| )'+k[0]+'=(\\S+)')); if(m) o.push((k[1]||'')+(k[1]?' ':'')+'<b style="color:var(--text)">'+esc(m[1])+'</b>'); }); return o.join(' · ')||'—'; };
+  var coul=function(x){ return x.ferme?'#9ca3af':x.retard?'#f87171':x.t==='fa'?'#60a5fa':/^accepté/.test(x.quoi)?'#f59e0b':'#2dd4bf'; };
+  var lignes=A.liste.map(function(x){
+    return '<tr><td style="font-family:var(--mono);white-space:nowrap">'+esc(x.num)+'</td><td><span style="color:'+coul(x)+';font-weight:600">'+esc(x.quoi)+'</span></td>'+
+      '<td style="font-size:10.5px;color:var(--muted)">'+(x.ferme?'—':lien(x.ligne))+'</td><td data-money style="text-align:right;font-family:var(--mono);white-space:nowrap">'+(x.ferme?'—':fNloc(x.montant))+'</td></tr>';
+  }).join('');
+  var partage=typeof navigator!=='undefined' && typeof navigator.share==='function';
+  var paq=P.map(function(p,i){
+    return '<div id="wgPaq'+i+'" style="background:rgba(0,0,0,.2);border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin-bottom:8px">'+
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px"><b>Envoi '+(i+1)+'/'+P.length+' <span style="font-weight:400;color:var(--muted);font-size:11px">('+p.docs.length+' doc. · '+p.texte.length+' car.)</span></b>'+
+      '<span id="wgPaqBtn'+i+'">'+(partage?'<button class="btn btn-sm" onclick="wgPartager('+i+')">Partager</button> ':'')+'<button class="btn btn-ghost btn-sm" onclick="wgCopier('+i+')">Copier</button></span></div>'+
+      '<pre data-money style="margin:0;white-space:pre-wrap;word-break:break-all;font:10.5px/1.5 var(--mono);color:var(--muted-soft,#c9d4df)">'+esc(p.texte)+'</pre></div>';
+  }).join('');
+  ov.innerHTML='<div style="background:var(--bg2,#121821);border:1px solid var(--border);border-radius:10px;width:680px;max-width:100%;padding:16px" onclick="event.stopPropagation()">'+
+    '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><b style="font-size:14px">📲 Envoyer au widget</b><button class="btn btn-ghost btn-sm" onclick="fermerEnvoiWidget()">✕</button></div>'+
+    '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px">'+
+      kpi('À encaisser (TTC)',T.encaisser,T.nFa+' facture'+(T.nFa>1?'s':'')+' émise'+(T.nFa>1?'s':'')+(T.nRetard?' · <span style="color:#f87171">dont <span data-money>'+fNloc(T.retard)+'</span> en retard ('+T.nRetard+')</span>':''))+
+      kpi('À facturer (TTC)',T.facturer,T.nAcc+' devis accepté'+(T.nAcc>1?'s':'')+' = leur pré-facture')+
+      kpi('Devis en attente (TTC)',T.attente,T.nAtt+' devis envoyé'+(T.nAtt>1?'s':'')+', validité 1 mois')+
+    '</div>'+
+    (A.liste.length?
+      '<div style="font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin:6px 0">'+(_wgEtat.tout?'Tout renvoyer':'Changements depuis le dernier envoi')+' — '+A.liste.length+' document'+(A.liste.length>1?'s':'')+'</div>'+
+      '<div style="max-height:260px;overflow:auto"><table style="width:100%;font-size:11.5px"><thead><tr><th>N°</th><th>Ce qui change</th><th>Liens envoyés</th><th style="text-align:right">TTC</th></tr></thead><tbody>'+lignes+'</tbody></table></div>'+
+      '<div style="font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin:12px 0 6px">À envoyer — '+P.length+' envoi'+(P.length>1?'s':'')+' (500 caractères maximum chacun)</div>'+paq
+    :'<div style="padding:16px;text-align:center;color:var(--muted)">✓ Le widget est à jour.</div>')+
+    '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;color:var(--muted);font-size:11px">'+
+      '<label style="cursor:pointer"><input type="checkbox" onchange="wgToutRenvoyer(this)"'+(_wgEtat.tout?' checked':'')+'> Tout renvoyer (nouveau téléphone, widget vidé)</label>'+
+      '<span>'+(partage?'« Partager » → choisir le widget':'Copier, puis coller dans le « + » du widget')+' · rien n\'est modifié dans le GRC</span></div></div>';
+}
+function _wgFait(i,lbl){
+  var p=_wgEtat.paquets[i]; if(!p) return;
+  _wgMarquer(p.docs);
+  var b=document.getElementById('wgPaqBtn'+i); if(b) b.innerHTML='<span style="color:var(--teal);font-weight:600">✓ '+lbl+'</span>';
+  var bx=document.getElementById('wgPaq'+i); if(bx) bx.style.borderColor='rgba(45,212,191,.5)';
+  _wgBadge(true);
+}
+function wgPartager(i){
+  var p=_wgEtat.paquets[i]; if(!p) return;
+  navigator.share({text:p.texte}).then(function(){ _wgFait(i,'Partagé'); }).catch(function(){});
+}
+function _wgCopieSecours(t){
+  var a=document.createElement('textarea'); a.value=t; a.style.cssText='position:fixed;left:-9999px'; document.body.appendChild(a); a.select();
+  var ok=false; try{ ok=document.execCommand('copy'); }catch(e){} a.remove(); return ok;
+}
+function wgCopier(i){
+  var p=_wgEtat.paquets[i]; if(!p) return;
+  var ok=function(){ _wgFait(i,'Copié — à coller dans le « + » du widget'); };
+  if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(p.texte).then(ok,function(){ if(_wgCopieSecours(p.texte)) ok(); });
+  else if(_wgCopieSecours(p.texte)) ok();
+}
+// Après chaque enregistrement : pastille sur le bouton 📲, et une invitation à envoyer
+// quand de nouveaux changements apparaissent (jamais avant le premier envoi complet).
+var _wgMinuteur=null, _wgVu=0;
+function _wgApresSave(){ clearTimeout(_wgMinuteur); _wgMinuteur=setTimeout(function(){ _wgBadge(false); },2500); }
+function _wgBadge(silence){
+  var n=0; try{ n=_wgAEnvoyer(false).liste.length; }catch(e){ console.warn('widget :',e); return; }
+  var b=document.getElementById('wgBadge'); if(b){ b.textContent=n; b.style.display=n?'':'none'; }
+  if(!silence && n>_wgVu && Object.keys(_wgMemoire()).length && !document.getElementById('wgOverlay')) _wgToast(n);
+  _wgVu=n;
+}
+function _wgToast(n){
+  var t=document.getElementById('wgToast');
+  if(!t){ t=document.createElement('div'); t.id='wgToast'; t.className='no-print';
+    t.style.cssText='position:fixed;right:18px;bottom:64px;z-index:8999;background:var(--bg2,#121821);border:1px solid var(--teal);border-radius:10px;padding:10px 12px;font-size:12px;display:flex;gap:10px;align-items:center;box-shadow:0 6px 24px rgba(0,0,0,.5)';
+    document.body.appendChild(t); }
+  t.innerHTML='<span>📲 Widget : '+n+' changement'+(n>1?'s':'')+' à envoyer</span><button class="btn btn-sm" onclick="ouvrirEnvoiWidget()">Envoyer</button><button class="btn btn-ghost btn-sm" onclick="this.parentNode.remove()">Plus tard</button>';
+}
+setTimeout(function(){ try{ _wgBadge(false); }catch(e){} },8000);
 
 // « BC » devant un n° de BC client, sauf s'il l'a déjà (certains clients numérotent « BC_00123 »). [17/12/2026]
 function _bcLib(num,prefixe){
