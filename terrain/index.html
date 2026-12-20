@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1118">
+<link rel="manifest" href="manifest.json">
+<title>Rapports terrain</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{--bg:#0b1118;--bg2:#121a24;--bg3:#1a2532;--bd:#26364a;--tx:#e6edf3;--mu:#8ea0b4;--te:#2dd4bf;--or:#f59e0b;--rd:#f87171;--gr:#34d399}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;-webkit-text-size-adjust:100%}
+header{position:sticky;top:0;z-index:5;background:var(--bg2);border-bottom:1px solid var(--bd);padding:10px 12px;display:flex;gap:8px;align-items:center}
+header b{flex:1;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+main{padding:12px 12px 96px;max-width:720px;margin:0 auto}
+button{font:inherit;color:inherit;cursor:pointer}
+.b{min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--bd);background:var(--bg3)}
+.b.p{background:var(--te);color:#04121a;border-color:var(--te);font-weight:700}
+.b.r{border-color:rgba(248,113,113,.6);color:var(--rd)}
+.b.s{min-height:36px;padding:4px 10px;font-size:14px}
+.big{width:100%;min-height:56px;font-size:17px}
+.card{background:var(--bg2);border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:12px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.mu{color:var(--mu);font-size:14px}
+label{display:block;color:var(--mu);font-size:13px;margin:10px 0 4px}
+input,textarea,select{width:100%;font:inherit;font-size:16px;color:var(--tx);background:var(--bg);border:1px solid var(--bd);border-radius:10px;padding:10px;min-height:44px}
+textarea{min-height:88px;resize:vertical}
+input:focus,textarea:focus{outline:2px solid var(--te);border-color:transparent}
+.vide{border-color:rgba(245,158,11,.7)}
+.tabs{display:flex;gap:6px;margin-bottom:12px;overflow-x:auto}
+.tabs button{flex:1;min-height:44px;border-radius:10px;border:1px solid var(--bd);background:var(--bg2);white-space:nowrap;padding:0 10px}
+.tabs button.on{background:var(--te);color:#04121a;font-weight:700;border-color:var(--te)}
+.chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;margin-bottom:10px}
+.chips button{min-height:44px;border-radius:22px;border:1px solid var(--bd);background:var(--bg2);padding:0 14px;white-space:nowrap}
+.chips button.on{border-color:var(--te);color:var(--te);font-weight:700}
+.etats{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.etats button{min-height:44px;border-radius:10px;border:1px solid var(--bd);background:var(--bg)}
+.etats button.on{background:rgba(45,212,191,.15);border-color:var(--te);color:var(--te);font-weight:700}
+.ph{display:grid;grid-template-columns:96px 1fr;gap:8px;margin:8px 0;align-items:start}
+.ph img,.ph .ni{width:96px;height:96px;object-fit:cover;border-radius:8px;background:var(--bg3);display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--mu);text-align:center}
+.ph textarea{min-height:64px}
+.pts{width:100%;border-collapse:collapse;font-size:14px}
+.pts th{color:var(--mu);font-weight:500;text-align:left;padding:4px 2px;font-size:12px}
+.pts td{padding:3px 2px}
+.pts input{min-height:44px;padding:6px;font-size:16px}
+.ok{color:var(--gr);font-weight:700}.ko{color:var(--rd);font-weight:700}
+.ban{border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:14px}
+.ban.w{background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.5);color:#fcd34d}
+.ban.e{background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.5);color:#fca5a5}
+.ban.i{background:rgba(45,212,191,.08);border:1px solid rgba(45,212,191,.4)}
+.li{display:block;width:100%;text-align:left;background:var(--bg2);border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:8px;min-height:64px}
+.li b{display:block}
+.pill{display:inline-block;font-size:12px;border-radius:10px;padding:1px 8px;border:1px solid var(--bd);margin-left:4px}
+#etat{position:fixed;left:0;right:0;bottom:0;background:var(--bg2);border-top:1px solid var(--bd);padding:8px 12px calc(8px + env(safe-area-inset-bottom));font-size:13px;color:var(--mu);display:flex;gap:8px;align-items:center;z-index:6}
+#etat span{flex:1}
+</style>
+</head>
+<body>
+<header><b id="titre">Rapports terrain</b><span id="hdr"></span></header>
+<main id="app"></main>
+<div id="etat"><span id="etatTxt"></span></div>
+<input type="file" id="fCam" accept="image/*" capture="environment" hidden>
+<input type="file" id="fGal" accept="image/*" multiple hidden>
+<script>
+'use strict';
+// Saisie de terrain des rapports d'intervention du GRC (21/12/2026).
+// Même fiche que la section Rapports du GRC (stockage en ligne, bucket « pdfs », dossier _rapports/) :
+// le PDF reste produit par le GRC. Tout est d'abord gardé sur le téléphone, puis envoyé dès qu'il y a du réseau.
+// Rien n'est écrit dans la base du GRC (devis, factures).
+var SUPA_URL='https://ldpfpdbesosdnspohohv.supabase.co', SUPA_KEY='sb_publishable_x5bJdkgSGzpeNPmAq6oO8A_U4pUwrNN', DOS='_rapports';
+var RP_ETATS=[['ok','✔ Fait'],['ok_attente','✔ / En attente'],['attente','En attente'],['en_cours','En cours'],['nok','Non réalisé']];
+function rpId(p){ return p+Date.now().toString(36)+Math.random().toString(36).slice(2,6); }
+function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+// ---- Copié tel quel du GRC (le harnais vérifie que le texte est identique) ----
+var RE_PCT=[0,25,50,75,100];
+function reVide(x){ return !String(x==null?'':x).trim(); }
+function reNum(v){ if(v==null) return null; var s=String(v).replace(/\s/g,'').replace(',','.'); return (s===''||isNaN(s))?null:+s; }
+function reCalc(t,crit){
+  var lrv=reNum(t.lrv),urv=reNum(t.urv),c=reNum(crit); if(c==null) c=0.5;
+  var o={pts:[],ok:false,tol:16*c/100,crit:c};
+  if(lrv==null||urv==null||urv===lrv){ o.pts=RE_PCT.map(function(){ return {}; }); return o; }
+  var span=urv-lrv,complet=(t.pts||[]).length===5,errMax=0,hyst=0,fail=false;
+  (t.pts||[]).forEach(function(p,i){
+    var pa=reNum(p.pm),ia=reNum(p.im),pd=reNum(p.pd),id=reNum(p.id),q={cons:lrv+span*RE_PCT[i]/100};
+    if(pa==null||ia==null||pd==null||id==null){ complet=false; o.pts.push(q); return; }
+    var ea=ia-(4+16*(pa-lrv)/span),ed=id-(4+16*(pd-lrv)/span),em=Math.abs(ea)>=Math.abs(ed)?ea:ed;
+    q.err=Math.abs(em)/16*100; q.hy=Math.abs(ia-id)/16*100; q.pass=Math.abs(em)<=o.tol;
+    if(q.err>errMax) errMax=q.err; if(q.hy>hyst) hyst=q.hy; if(!q.pass) fail=true; o.pts.push(q);
+  });
+  o.ok=complet; if(complet){ o.err=errMax; o.hyst=hyst; o.pass=!fail; }
+  return o;
+}
+function reTxNeuf(e){
+  var d=String(e.dateImp||'').replace(/\D/g,'');
+  return {id:rpId('t'),cert:d.length===8?'CE'+d+'-'+('0'+(e.tx.length+1)).slice(-2):'',tag:'',service:'',emplacement:'',type:'',constructeur:'',modele:'',famille:'',serie:'',
+    unite:'',lrv:'',urv:'',sortie:'4-20 mA',date:'',temperature:'',humidite:'',pts:RE_PCT.map(function(){ return {pm:'',im:'',pd:'',id:''}; })};
+}
+async function rpReduire(file,maxW,q){
+  var bmp;
+  try{ bmp=await createImageBitmap(file,{imageOrientation:'from-image'}); }
+  catch(e){ bmp=await new Promise(function(ok,ko){ var i=new Image(); i.onload=function(){ ok(i); }; i.onerror=function(){ ko(new Error('Image illisible : '+(file.name||''))); }; i.src=URL.createObjectURL(file); }); }
+  var k=Math.min(1,maxW/bmp.width),w=Math.round(bmp.width*k),h=Math.round(bmp.height*k),c=document.createElement('canvas');
+  c.width=w; c.height=h; var x=c.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,w,h); x.drawImage(bmp,0,0,w,h);
+  return await new Promise(function(ok,ko){ c.toBlob(function(b){ b?ok(b):ko(new Error('Conversion de l\'image impossible')); },'image/jpeg',q); });
+}
+// ---- fin de la copie ----
+
+var sb=null;
+try{ sb=supabase.createClient(SUPA_URL,SUPA_KEY,{auth:{persistSession:true,autoRefreshToken:true,storageKey:'ci_grc3_supa_auth'}}); }catch(e){}
+function B(){ if(!sb) throw new Error('Bibliothèque en ligne non chargée'); return sb.storage.from('pdfs'); }
+async function put(ch,blob,type,cache){ var r=await B().upload(DOS+'/'+ch,blob,{contentType:type,upsert:true,cacheControl:cache||'0'}); if(r&&r.error) throw new Error('Envoi refusé ('+ch+') : '+(r.error.message||r.error)); }
+async function get(ch){ var r=await B().download(DOS+'/'+ch); if(!r||r.error||!r.data) throw new Error('Lecture impossible ('+ch+')'); return r.data; }
+async function lireJson(ch){ return JSON.parse(await (await get(ch)).text()); }
+async function ls(dir){ var out=[],off=0; for(;;){ var r=await B().list(DOS+'/'+dir,{limit:100,offset:off,sortBy:{column:'name',order:'asc'}}); if(r&&r.error) throw new Error(r.error.message||r.error); var d=(r&&r.data)||[]; d.forEach(function(x){ if(x&&x.name&&x.metadata!=null&&x.name.charAt(0)!=='.') out.push(x.name); }); if(d.length<100) break; off+=100; } return out; }
+async function rm(L){ if(!L.length) return; var r=await B().remove(L.map(function(c){ return DOS+'/'+c; })); if(r&&r.error) throw new Error(r.error.message||r.error); }
+
+// ---- mémoire du téléphone : fiches (localStorage) et photos (IndexedDB) ----
+var LS='ct_fiches_v1', LOC={};
+try{ LOC=JSON.parse(localStorage.getItem(LS)||'{}')||{}; }catch(e){ LOC={}; }
+function garder(){ try{ localStorage.setItem(LS,JSON.stringify(LOC)); }catch(e){ msg('⚠ Mémoire du téléphone pleine : '+e.message,1); } }
+var _db=null;
+function idb(){ if(_db) return _db; _db=new Promise(function(ok,ko){ var q=indexedDB.open('ct_terrain',1); q.onupgradeneeded=function(){ q.result.createObjectStore('photos',{keyPath:'f'}); }; q.onsuccess=function(){ ok(q.result); }; q.onerror=function(){ ko(q.error); }; }); return _db; }
+async function pTx(mode,fn){ var d=await idb(); return new Promise(function(ok,ko){ var t=d.transaction('photos',mode),s=t.objectStore('photos'),r=fn(s); t.oncomplete=function(){ ok(r&&r.result); }; t.onerror=function(){ ko(t.error); }; }); }
+function phPut(o){ return pTx('readwrite',function(s){ return s.put(o); }); }
+function phGet(f){ return pTx('readonly',function(s){ return s.get(f); }); }
+function phDel(f){ return pTx('readwrite',function(s){ return s.delete(f); }); }
+
+var S={vue:'liste',id:null,onglet:'postes',pid:null,sid:null,tid:null,liste:null,err:'',session:null,urls:{}};
+function L(){ return LOC[S.id]; } function R(){ return L()&&L().r; }
+function etal(r){ return !!r&&r.modele==='etalonnage'&&!!r.etal; }
+function msg(t,err){ var e=document.getElementById('etatTxt'); if(e){ e.textContent=t||''; e.style.color=err?'var(--rd)':''; } }
+function enLigne(){ return navigator.onLine!==false; }
+
+// ---- toute modification : gardée tout de suite sur le téléphone, envoyée ensuite ----
+var _tSync=null;
+function modif(){ var l=L(); if(!l) return; l.sale=true; l.n=(l.n||0)+1; garder(); compteur(); clearTimeout(_tSync); _tSync=setTimeout(syncTout,2500); }
+function compteur(){
+  var a=Object.keys(LOC).filter(function(k){ return LOC[k].sale; }).length, c=Object.keys(LOC).filter(function(k){ return LOC[k].conflit; }).length;
+  msg(c?'⚠ '+c+' rapport(s) modifié(s) aussi sur le PC : à régler':a?(enLigne()?'Envoi en attente…':'📴 Hors réseau : '+a+' rapport(s) gardé(s) sur le téléphone, envoi au retour du réseau'):'✓ Tout est envoyé au GRC', !!c);
+}
+var _syncEnCours=false;
+async function syncTout(){
+  if(_syncEnCours||!enLigne()||!S.session) { compteur(); return; }
+  _syncEnCours=true; var cAvant=!!(L()&&L().conflit);
+  try{ for(var id in LOC){ if(LOC[id].sale) await syncFiche(id); } }
+  catch(e){ msg('⚠ Envoi interrompu : '+(e.message||e)+' — nouvel essai bientôt',1); _syncEnCours=false; clearTimeout(_tSync); _tSync=setTimeout(syncTout,20000); return; }
+  _syncEnCours=false; compteur();
+  // bandeau de conflit : affiché dès qu'il apparaît (sinon on ne redessine pas, pour ne pas couper une saisie)
+  if(S.vue==='liste'||(S.vue==='fiche'&&!!(L()&&L().conflit)!==cAvant)) rendre();
+  // saisie faite pendant l'envoi : renvoyée
+  if(Object.keys(LOC).some(function(k){ return LOC[k].sale&&!LOC[k].conflit; })){ clearTimeout(_tSync); _tSync=setTimeout(syncTout,2500); }
+}
+function photosDe(r){ var A=[]; (r.postes||[]).forEach(function(p){ (p.photos||[]).forEach(function(x){ A.push(x); }); }); (r.etapes||[]).forEach(function(s){ (s.photos||[]).forEach(function(x){ A.push(x); }); }); return A; }
+async function syncFiche(id){
+  var l=LOC[id], r=l.r, n0=l.n||0;
+  msg('Envoi de « '+(r.garde&&r.garde.titre||r.devisRef||'rapport')+' »…');
+  // 1) les photos prises hors réseau
+  var A=photosDe(r);
+  for(var i=0;i<A.length;i++){ var o=await phGet(A[i].f); if(o&&!o.envoye){ msg('Envoi de la photo '+(i+1)+' / '+A.length+'…'); await put(o.f,o.blob,'image/jpeg','3600'); o.envoye=true; await phPut(o); } }
+  // 2) la fiche : jamais d'écrasement d'une version modifiée entre-temps sur le PC
+  var en=null; try{ en=await lireJson('fiches/'+id+'.json'); }catch(e){ if(!enLigne()) throw e; }
+  if(en&&(en.rev||0)>(l.base||0)&&!l.forcer){ l.conflit=true; l.revPC=en.rev||0; garder(); return; }
+  r.rev=Math.max(en?(en.rev||0):0,l.base||0)+1; r.maj=new Date().toISOString();
+  await put('fiches/'+id+'.json',new Blob([JSON.stringify(r)],{type:'application/json'}),'application/json');
+  l.base=r.rev; l.conflit=false; l.forcer=false; l.sale=(l.n||0)!==n0; l.envoye=new Date().toISOString();
+  // 3) photos retirées sur le téléphone
+  if(l.rm&&l.rm.length){ try{ await rm(l.rm); }catch(e){} l.rm=[]; }
+  garder();
+}
+
+// ---- connexion (même session que le GRC sur ce téléphone) ----
+async function demarrer(){
+  try{ var s=sb?await sb.auth.getSession():null; S.session=s&&s.data&&s.data.session||null; }catch(e){ S.session=null; }
+  rendre(); compteur();
+  if(S.session&&enLigne()){ actualiser(); syncTout(); }
+}
+window.addEventListener('online',function(){ compteur(); syncTout(); if(S.vue==='liste'&&!S.liste) actualiser(); });
+window.addEventListener('offline',compteur);
+async function actualiser(){
+  if(!enLigne()){ S.err='Hors réseau : seuls les rapports pris sur le téléphone sont disponibles.'; rendre(); return; }
+  S.err=''; msg('Chargement des rapports…');
+  try{
+    var noms=(await ls('fiches')).filter(function(n){ return /\.json$/.test(n); });
+    var T=await Promise.all(noms.map(function(n){ return lireJson('fiches/'+n).catch(function(){ return null; }); }));
+    S.liste=T.filter(function(r){ return r&&r.id&&Array.isArray(r.postes); }).sort(function(a,b){ return String(b.maj||'').localeCompare(String(a.maj||'')); });
+  }catch(e){ S.err=e.message||String(e); }
+  compteur(); rendre();
+}
+
+// ---- vues ----
+function rendre(){
+  var a=document.getElementById('app'),h=document.getElementById('hdr'),t=document.getElementById('titre');
+  if(!S.session){ t.textContent='Rapports terrain'; h.innerHTML=''; a.innerHTML=vueConnexion(); return; }
+  if(S.vue==='fiche'&&R()){ var r=R(); t.textContent=(r.garde&&r.garde.bc?'BC '+r.garde.bc+' · ':'')+(r.devisRef||''); h.innerHTML='<button class="b s" data-a="liste">☰ Rapports</button>'; a.innerHTML=vueFiche(); images(); return; }
+  S.vue='liste'; t.textContent='Rapports terrain'; h.innerHTML='<button class="b s" data-a="actualiser">↻</button>'; a.innerHTML=vueListe();
+}
+function vueConnexion(){
+  return '<div class="card"><b>Connexion au GRC</b><p class="mu">La même que le GRC. Une seule fois sur ce téléphone.</p>'+
+    '<label>E-mail</label><input id="cxMail" type="email" autocomplete="username"><label>Mot de passe</label><input id="cxMdp" type="password" autocomplete="current-password">'+
+    (S.err?'<div class="ban e" style="margin-top:10px">'+esc(S.err)+'</div>':'')+'<button class="b p big" style="margin-top:12px" data-a="connexion">Se connecter</button></div>';
+}
+function titreDe(r){ return (r.garde&&r.garde.titre)||r.devisRef||'Rapport'; }
+function vueListe(){
+  var h='', locaux=Object.keys(LOC).map(function(k){ return LOC[k]; });
+  if(S.err) h+='<div class="ban w">'+esc(S.err)+'</div>';
+  h+='<div class="mu" style="margin:0 0 6px">Sur ce téléphone</div>';
+  if(!locaux.length) h+='<div class="card mu">Aucun. Prends un rapport dans la liste ci-dessous : il reste disponible sans réseau.</div>';
+  locaux.forEach(function(l){ var r=l.r;
+    h+='<button class="li" data-a="ouvrir" data-id="'+esc(r.id)+'"><b>'+esc(titreDe(r))+'</b><span class="mu">'+esc((r.garde&&r.garde.bc?'BC '+r.garde.bc+' · ':'')+(r.devisRef||'')+' · '+(etal(r)?'Étalonnage':'Intervention'))+'</span><br>'+
+      (l.conflit?'<span class="pill" style="color:var(--rd)">modifié aussi sur le PC</span>':l.sale?'<span class="pill" style="color:var(--or)">à envoyer</span>':'<span class="pill" style="color:var(--gr)">envoyé au GRC</span>')+'</button>'; });
+  h+='<div class="mu" style="margin:16px 0 6px">Rapports du GRC</div>';
+  if(S.liste==null) h+='<div class="card mu">'+(enLigne()?'Chargement…':'Hors réseau.')+'</div>';
+  else{
+    var autres=S.liste.filter(function(r){ return !LOC[r.id]; });
+    if(!autres.length) h+='<div class="card mu">Aucun autre rapport. Un rapport se crée dans le GRC depuis son devis (section Rapports → « Nouveau rapport »).</div>';
+    autres.forEach(function(r){ var em=r.etat==='emis';
+      h+='<div class="li"><b>'+esc(titreDe(r))+'</b><span class="mu">'+esc((r.garde&&r.garde.bc?'BC '+r.garde.bc+' · ':'')+(r.devisRef||'')+' · '+(etal(r)?'Étalonnage':'Intervention'))+'</span>'+
+        '<div style="margin-top:8px">'+(em?'<span class="pill">Émis — se modifie dans le GRC</span>':'<button class="b p" data-a="prendre" data-id="'+esc(r.id)+'">📲 Prendre sur le téléphone</button>')+'</div></div>'; });
+  }
+  return h;
+}
+function vueFiche(){
+  var l=L(),r=l.r,h='';
+  if(l.conflit) h+='<div class="ban e"><b>Ce rapport a aussi été modifié sur le PC.</b> Ta saisie est gardée sur le téléphone, rien n\'est écrasé.<div class="row" style="margin-top:8px">'+
+    '<button class="b r s" data-a="forcer">Envoyer ma saisie (remplace celle du PC)</button><button class="b s" data-a="reprendrePC">Reprendre la version du PC</button></div></div>';
+  if(r.etat==='emis') h+='<div class="ban w">Rapport émis : à modifier dans le GRC.</div>';
+  var O=[['postes','Postes']]; if(etal(r)) O.push(['chantier','Chantier'],['etal','Étalonnage']);
+  h+='<div class="tabs">'+O.map(function(o){ return '<button class="'+(S.onglet===o[0]?'on':'')+'" data-a="onglet" data-v="'+o[0]+'">'+o[1]+'</button>'; }).join('')+'</div>';
+  if(S.onglet==='etal'&&etal(r)) h+=vueEtal(r); else if(S.onglet==='chantier'&&etal(r)) h+=vueChantier(r); else h+=vuePostes(r);
+  h+='<div class="ban i" style="margin-top:16px">📄 Le PDF se produit dans le GRC : Rapports → ce rapport → « Produire le PDF ». Tout ce que tu saisis ici y est.</div>'+
+    '<button class="b s" data-a="rendrePC" style="margin-top:4px">Retirer du téléphone (après envoi)</button>';
+  return h;
+}
+function phHtml(x,cle){
+  return '<div class="ph"><img data-f="'+esc(x.f)+'" alt=""><div><textarea placeholder="Légende (dictée possible avec le micro du clavier)" data-k="'+cle+'">'+esc(x.legende||'')+'</textarea>'+
+    '<div class="row" style="margin-top:4px;justify-content:flex-end"><button class="b r s" data-a="phSuppr" data-f="'+esc(x.f)+'">Supprimer</button></div></div></div>';
+}
+function boutonsPhoto(cible){ return '<div class="row"><button class="b p" style="flex:1" data-a="cam" data-c="'+cible+'">📷 Photo</button><button class="b" style="flex:1" data-a="gal" data-c="'+cible+'">🖼 Galerie</button></div>'; }
+function vuePostes(r){
+  var P=r.postes||[]; if(!P.length) return '<div class="card mu">Aucun poste.</div>';
+  var p=P.find(function(x){ return x.id===S.pid; })||P[0]; S.pid=p.id;
+  var h='<div class="chips">'+P.map(function(x){ var ok=x.etat&&!/^(|attente|en_cours)$/.test(x.etat); return '<button class="'+(x.id===p.id?'on':'')+'" data-a="poste" data-id="'+x.id+'">'+(ok?'✔ ':'')+'Poste '+esc(x.num||'—')+'</button>'; }).join('')+'</div>';
+  h+='<div class="card"><b>Poste '+esc(p.num||'')+'</b><div class="mu">'+esc(p.designation||'')+'</div><label>État</label><div class="etats">'+
+    RP_ETATS.map(function(e){ return '<button class="'+(p.etat===e[0]?'on':'')+'" data-a="etat" data-v="'+e[0]+'">'+e[1]+'</button>'; }).join('')+'</div>'+
+    '<label>Réalisation</label><textarea data-k="p.'+p.id+'.realisation" class="'+(String(p.realisation||'').trim()?'':'vide')+'" placeholder="Ce qui a été fait (dictée possible avec le micro du clavier)">'+esc(p.realisation||'')+'</textarea>'+
+    '<label>Commentaire (facultatif)</label><textarea data-k="p.'+p.id+'.commentaire">'+esc(p.commentaire||'')+'</textarea></div>';
+  h+='<div class="card"><b>Photos ('+(p.photos||[]).length+')</b>'+(p.photos||[]).map(function(x){ return phHtml(x,'ph.p.'+p.id+'.'+x.id); }).join('')+boutonsPhoto('p.'+p.id)+'</div>';
+  return h;
+}
+function vueChantier(r){
+  var E=r.etapes||[]; var s=E.find(function(x){ return x.id===S.sid; })||E[0];
+  var h='<div class="chips">'+E.map(function(x,i){ return '<button class="'+(s&&x.id===s.id?'on':'')+'" data-a="etape" data-id="'+x.id+'">'+(i+1)+' · '+esc(x.titre||'Étape')+'</button>'; }).join('')+'<button data-a="etapeAjout">＋ Étape</button></div>';
+  if(!s) return h+'<div class="card mu">Aucune étape.</div>';
+  S.sid=s.id;
+  h+='<div class="card"><label style="margin-top:0">Titre de l\'étape</label><input data-k="s.'+s.id+'.titre" value="'+esc(s.titre||'')+'">'+
+    '<label>Texte</label><textarea data-k="s.'+s.id+'.texte">'+esc(s.texte||'')+'</textarea>'+
+    '<label>Opérations (une ligne = une puce)</label><textarea data-k="s.'+s.id+'.points">'+esc(s.points||'')+'</textarea></div>';
+  h+='<div class="card"><b>Photos ('+(s.photos||[]).length+')</b>'+(s.photos||[]).map(function(x){ return phHtml(x,'ph.s.'+s.id+'.'+x.id); }).join('')+boutonsPhoto('s.'+s.id)+'</div>';
+  return h;
+}
+function champ(k,lab,val,ph,fac,mode){ return '<label>'+lab+'</label><input data-k="'+k+'"'+(mode?' inputmode="'+mode+'"':'')+' class="'+(fac||String(val==null?'':val).trim()?'':'vide')+'" value="'+esc(val==null?'':val)+'" placeholder="'+esc(ph||'')+'">'; }
+function vueEtal(r){
+  var e=r.etal,T=e.tx||[],t=T.find(function(x){ return x.id===S.tid; })||T[0];
+  var h='<div class="card"><b>Étalons utilisés</b><div class="mu">Vérifie l\'échéance de chaque étalon.</div>';
+  (e.etalons||[]).forEach(function(x,i){ h+='<div style="border-top:1px solid var(--bd);margin-top:10px;padding-top:4px">'+champ('e.'+i+'.designation','Désignation',x.designation)+
+    '<div class="row"><div style="flex:1">'+champ('e.'+i+'.serie','N° de série',x.serie)+'</div><div style="flex:1">'+champ('e.'+i+'.echeance','Échéance',x.echeance,'jj/mm/aaaa')+'</div></div></div>'; });
+  h+='</div><div class="chips">'+T.map(function(x){ var c=reCalc(x,e.critere); return '<button class="'+(t&&x.id===t.id?'on':'')+'" data-a="tx" data-id="'+x.id+'">'+(c.ok?(c.pass?'✔ ':'✗ '):'')+esc(x.tag||'Transmetteur')+'</button>'; }).join('')+'<button data-a="txAjout">＋ Transmetteur</button></div>';
+  if(!t) return h+'<div class="card mu">Ajoute un transmetteur.</div>';
+  S.tid=t.id; var c=reCalc(t,e.critere), K='t.'+t.id+'.';
+  h+='<div class="card"><div class="row"><b style="flex:1">'+esc(t.tag||'Transmetteur')+'</b><button class="b r s" data-a="txSuppr">Retirer</button></div>'+
+    '<div class="row"><div style="flex:1">'+champ(K+'tag','Repère (TAG)',t.tag)+'</div><div style="flex:1">'+champ(K+'serie','N° de série',t.serie)+'</div></div>'+
+    '<div class="row"><div style="flex:1">'+champ(K+'date','Date d\'étalonnage',t.date,'jj/mm/aaaa')+'</div><div style="flex:1">'+champ(K+'cert','N° de certificat',t.cert)+'</div></div>'+
+    '<div class="row"><div style="flex:1">'+champ(K+'lrv','Échelle basse',t.lrv,'','', 'decimal')+'</div><div style="flex:1">'+champ(K+'urv','Échelle haute',t.urv,'','','decimal')+'</div><div style="flex:1">'+champ(K+'unite','Unité',t.unite,'mbar, bar…')+'</div></div>'+
+    champ(K+'service','Service / grandeur mesurée',t.service)+champ(K+'emplacement','Emplacement',t.emplacement,'coffret, côté…')+
+    '<div class="row"><div style="flex:1">'+champ(K+'constructeur','Constructeur',t.constructeur)+'</div><div style="flex:1">'+champ(K+'modele','Modèle',t.modele)+'</div></div>'+
+    '<div class="row"><div style="flex:1">'+champ(K+'temperature','Température',t.temperature,'ex. 25°C',1)+'</div><div style="flex:1">'+champ(K+'humidite','Humidité',t.humidite,'ex. 45%RH',1)+'</div></div></div>';
+  h+='<div class="card"><b>Relevés 5 points</b><table class="pts"><tr><th>%</th><th>Réf. ↑</th><th>mA ↑</th><th>Réf. ↓</th><th>mA ↓</th><th></th></tr>';
+  RE_PCT.forEach(function(p,n){ var m=t.pts[n]||{}; h+='<tr><td>'+p+'</td>'+['pm','im','pd','id'].map(function(k){ return '<td><input inputmode="decimal" data-k="m.'+t.id+'.'+n+'.'+k+'" value="'+esc(m[k]||'')+'"></td>'; }).join('')+'<td id="pt'+n+'">'+celPt(c,n)+'</td></tr>'; });
+  h+='</table><div id="verdict" style="margin-top:10px">'+verdict(c)+'</div></div>';
+  return h;
+}
+function f2(x){ return x==null?'':x.toFixed(2).replace('.',','); }
+function celPt(c,n){ var q=c.pts[n]||{}; return q.pass==null?'':(q.pass?'<span class="ok">✔</span>':'<span class="ko">✗</span>'); }
+function verdict(c){
+  var h=c.pts.map(function(q,i){ return q.err==null?'':'<span class="mu">'+RE_PCT[i]+' % : '+f2(q.err)+' %</span>'; }).filter(Boolean).join(' · ');
+  if(!c.ok) return '<div class="mu">Relevés incomplets : verdict dès que les 5 points sont saisis.</div>'+(h?'<div style="font-size:13px">'+h+'</div>':'');
+  return '<div style="font-size:18px" class="'+(c.pass?'ok':'ko')+'">'+(c.pass?'CONFORME':'NON CONFORME')+'</div><div class="mu">Erreur max '+f2(c.err)+' % · hystérésis max '+f2(c.hyst)+' % · critère ±'+String(c.crit).replace('.',',')+' %</div>';
+}
+
+// ---- images : copie du téléphone d'abord, sinon en ligne ----
+async function images(){
+  var I=document.querySelectorAll('img[data-f]');
+  for(var i=0;i<I.length;i++){ (function(im){ var f=im.getAttribute('data-f');
+    if(S.urls[f]){ im.src=S.urls[f]; return; }
+    phGet(f).then(function(o){ if(o){ S.urls[f]=URL.createObjectURL(o.blob); im.src=S.urls[f]; return; }
+      if(!enLigne()) { im.alt='photo en ligne'; return; }
+      return get(f).then(function(b){ S.urls[f]=URL.createObjectURL(b); im.src=S.urls[f]; });
+    }).catch(function(){ im.alt='photo indisponible'; }); })(I[i]); }
+}
+
+// ---- saisie ----
+function cible(k){
+  var r=R(),a=k.split('.');
+  if(a[0]==='p'){ var p=r.postes.find(function(x){ return x.id===a[1]; }); return p&&{o:p,c:a[2]}; }
+  if(a[0]==='s'){ var s=(r.etapes||[]).find(function(x){ return x.id===a[1]; }); return s&&{o:s,c:a[2]}; }
+  if(a[0]==='ph'){ var L0=a[1]==='p'?r.postes:(r.etapes||[]), o=L0.find(function(x){ return x.id===a[2]; }), ph=o&&(o.photos||[]).find(function(x){ return x.id===a[3]; }); return ph&&{o:ph,c:'legende'}; }
+  if(a[0]==='e'){ var et=r.etal.etalons[+a[1]]; return et&&{o:et,c:a[2]}; }
+  if(a[0]==='t'){ var t=r.etal.tx.find(function(x){ return x.id===a[1]; }); return t&&{o:t,c:a[2]}; }
+  if(a[0]==='m'){ var t2=r.etal.tx.find(function(x){ return x.id===a[1]; }); return t2&&{o:t2.pts[+a[2]],c:a[3]}; }
+  return null;
+}
+document.addEventListener('input',function(ev){
+  var el=ev.target,k=el.getAttribute&&el.getAttribute('data-k'); if(!k||!R()) return;
+  var c=cible(k); if(!c) return; c.o[c.c]=el.value; if(el.classList.contains('vide')&&el.value.trim()) el.classList.remove('vide');
+  if(k.charAt(0)==='m'||/^t\..*\.(lrv|urv)$/.test(k)){ var r=R(),t=r.etal.tx.find(function(x){ return x.id===S.tid; }); if(t){ var cc=reCalc(t,r.etal.critere); RE_PCT.forEach(function(p,n){ var z=document.getElementById('pt'+n); if(z) z.innerHTML=celPt(cc,n); }); var v=document.getElementById('verdict'); if(v) v.innerHTML=verdict(cc); } }
+  modif();
+});
+var _cible=null;
+async function ajouterPhotos(files){
+  var r=R(),a=String(_cible||'').split('.'); if(!r||!files||!files.length) return;
+  var o=a[0]==='p'?r.postes.find(function(x){ return x.id===a[1]; }):(r.etapes||[]).find(function(x){ return x.id===a[1]; }); if(!o) return;
+  for(var i=0;i<files.length;i++){
+    msg('Photo '+(i+1)+' / '+files.length+'…');
+    try{ var b=await rpReduire(files[i],800,0.85),pid=rpId('p'),nom='photos/'+r.id+'_'+pid+'.jpg';
+      await phPut({f:nom,blob:b,envoye:false,fiche:r.id}); S.urls[nom]=URL.createObjectURL(b);
+      (o.photos=o.photos||[]).push({id:pid,f:nom,legende:''}); modif(); }
+    catch(e){ msg('⚠ '+(e.message||e),1); }
+  }
+  rendre();
+}
+['fCam','fGal'].forEach(function(id){ document.getElementById(id).addEventListener('change',function(){ var f=[].slice.call(this.files||[]); this.value=''; ajouterPhotos(f); }); });
+
+var A={
+  liste:function(){ S.vue='liste'; rendre(); },
+  actualiser:function(){ return actualiser(); },
+  connexion:async function(){
+    S.err=''; var m=document.getElementById('cxMail').value.trim(),p=document.getElementById('cxMdp').value;
+    var r=await sb.auth.signInWithPassword({email:m,password:p});
+    if(r.error){ S.err='Connexion refusée : '+(r.error.message||r.error); rendre(); return; }
+    S.session=r.data.session; rendre(); actualiser(); syncTout();
+  },
+  prendre:async function(ds){
+    msg('Copie sur le téléphone…'); var r=await lireJson('fiches/'+ds.id+'.json');
+    LOC[r.id]={r:r,base:r.rev||0,sale:false,n:0,rm:[]}; garder();
+    // photos déjà en ligne : copiées sur le téléphone pour les voir sans réseau
+    var Ph=photosDe(r); for(var i=0;i<Ph.length;i++){ try{ if(!(await phGet(Ph[i].f))){ msg('Copie des photos '+(i+1)+' / '+Ph.length+'…'); await phPut({f:Ph[i].f,blob:await get(Ph[i].f),envoye:true,fiche:r.id}); } }catch(e){} }
+    A.ouvrir({id:r.id}); compteur();
+  },
+  ouvrir:function(ds){ S.id=ds.id; S.vue='fiche'; S.onglet='postes'; S.pid=null; S.sid=null; S.tid=null; rendre(); window.scrollTo(0,0); },
+  onglet:function(ds){ S.onglet=ds.v; rendre(); window.scrollTo(0,0); },
+  poste:function(ds){ S.pid=ds.id; rendre(); },
+  etape:function(ds){ S.sid=ds.id; rendre(); },
+  tx:function(ds){ S.tid=ds.id; rendre(); },
+  etat:function(ds){ var p=R().postes.find(function(x){ return x.id===S.pid; }); if(!p) return; p.etat=p.etat===ds.v?'':ds.v; modif(); rendre(); },
+  cam:function(ds){ _cible=ds.c; document.getElementById('fCam').click(); },
+  gal:function(ds){ _cible=ds.c; document.getElementById('fGal').click(); },
+  phSuppr:function(ds){
+    if(!confirm('Supprimer cette photo ?')) return; var r=R(),l=L();
+    [].concat(r.postes||[],r.etapes||[]).forEach(function(o){ var i=(o.photos||[]).findIndex(function(x){ return x.f===ds.f; }); if(i>=0) o.photos.splice(i,1); });
+    phGet(ds.f).then(function(o){ if(!o||o.envoye){ (l.rm=l.rm||[]).push(ds.f); } return phDel(ds.f); }).then(function(){ modif(); rendre(); });
+  },
+  etapeAjout:function(){ var r=R(),s={id:rpId('s'),titre:'',texte:'',points:'',photos:[]}; (r.etapes=r.etapes||[]).push(s); S.sid=s.id; modif(); rendre(); },
+  txAjout:function(){ var e=R().etal,t=reTxNeuf(e); e.tx.push(t); S.tid=t.id; modif(); rendre(); },
+  txSuppr:function(){ var e=R().etal,i=e.tx.findIndex(function(x){ return x.id===S.tid; }); if(i<0||!confirm('Retirer ce transmetteur, avec ses relevés ?')) return; e.tx.splice(i,1); S.tid=null; modif(); rendre(); },
+  forcer:function(){ if(!confirm('Envoyer ta saisie du téléphone ? Elle remplace la version modifiée sur le PC.')) return; L().forcer=true; L().sale=true; garder(); syncTout().then(rendre); },
+  reprendrePC:async function(){ if(!confirm('Reprendre la version du PC ? La saisie de ce téléphone pour ce rapport sera perdue.')) return; var r=await lireJson('fiches/'+S.id+'.json'); LOC[S.id]={r:r,base:r.rev||0,sale:false,n:0,rm:[]}; garder(); compteur(); rendre(); },
+  rendrePC:async function(){
+    var l=L(); if(l.sale||l.conflit){ alert('Ce rapport n\'est pas encore envoyé au GRC. Attends le réseau (barre du bas), puis recommence.'); return; }
+    if(!confirm('Retirer ce rapport du téléphone ? Il reste dans le GRC.')) return;
+    var Ph=photosDe(l.r); for(var i=0;i<Ph.length;i++){ try{ await phDel(Ph[i].f); }catch(e){} }
+    delete LOC[S.id]; garder(); S.vue='liste'; S.id=null; rendre(); compteur();
+  }
+};
+document.addEventListener('click',function(ev){
+  var el=ev.target.closest&&ev.target.closest('[data-a]'); if(!el) return;
+  var f=A[el.getAttribute('data-a')]; if(!f) return;
+  Promise.resolve().then(function(){ return f(el.dataset,el); }).catch(function(e){ msg('⚠ '+(e.message||e),1); });
+});
+if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(function(){});
+demarrer();
+</script>
+</body>
+</html>
