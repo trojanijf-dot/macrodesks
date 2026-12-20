@@ -6383,7 +6383,7 @@ function getSuiviSource(){
     // (livre / recu). Pour toutes les autres phases (transit, douane, chantier...),
     // on remonte des dates VIDES → le tableau affiche "⏳ pas émise".
     var phaseObj=(typeof PHASES!=='undefined')?PHASES[phase]:null;
-    var phaseIsBilled = phaseObj && phaseObj.billed===true;
+    var phaseIsBilled = phaseObj && phaseObj.billed===true && !_faEstMere(f);
     var viewDateEnvoi  = phaseIsBilled ? (f.date||'') : '';
     var viewDateButoir = phaseIsBilled ? dateButoir   : '';
     out.push({
@@ -7741,6 +7741,7 @@ function _jrMajBadges(){
 }
 // Versions du GRC mises en ligne (onglet « Mises à jour du GRC »), la plus récente d'abord.
 var GRC_MAJ=[
+  ['2026-12-20','🧾 Facture mère d\u2019acomptes : jamais comptée comme vente, quelle que soit sa phase (CA, TGC, À recouvrer, Suivi). Seuls ses acomptes et son solde comptent.'],
   ['2026-12-20','📲 Envoyer au widget : le bouton « Partager » n’apparaît plus que sur le téléphone Android. Sur le PC, il ouvrait le partage de Windows et marquait l’envoi comme fait alors qu’il n’arrivait pas au widget.'],
   ['2026-12-20','📲 Envoyer au widget : on parle désormais de « lignes de suivi » (une par affaire ou facture à surveiller), plus de « documents » : rien d’autre que du texte n’est envoyé.'],
   ['2026-12-20','📲 Nouveau bouton en haut : « Envoyer au widget ». Il prépare pour le widget Android les devis, leurs étapes, BC client, PO et pré-facture, et les factures à encaisser, en TTC. Seuls les changements partent ; une pastille compte ce qui reste à envoyer et le GRC propose l’envoi après chaque enregistrement.'],
@@ -9639,7 +9640,12 @@ function _phaseEffective(inv){
   if(!p && inv && inv._fromBCReappro) return 'emerson';
   return p;
 }
+// [20/12/2026] Une facture MÈRE d'acomptes est un cadre : ce sont ses acomptes et son solde
+// qui sont émis. Quelle que soit sa phase (suivi du chantier), elle n'est jamais une vente :
+// ni CA, ni TGC, ni créance, ni PDF à archiver (décision JF).
+function _faEstMere(f){ return !!(f && typeof _faAcomptesDeMere==='function' && _faAcomptesDeMere(f).length); }
 function isPrebilled(inv){
+  if(_faEstMere(inv)) return true;
   var p=_phaseEffective(inv);
   return !!(PHASES[p] && PHASES[p].billed===false);
 }
@@ -9830,8 +9836,10 @@ function setSUIVIPhase(id,newPhase,opts){
   // Bascule effective de la phase (peut être annulée plus bas si l'utilisateur refuse)
   inv.phase=newPhase;
 
-  var newBilled = PHASES[newPhase] && PHASES[newPhase].billed===true;
-  var oldBilled = PHASES[oldPhase] && PHASES[oldPhase].billed===true;
+  // Mère d'acomptes : sa phase suit le chantier, elle n'est jamais émise (cf _faEstMere).
+  var _mere=_faEstMere(inv);
+  var newBilled = !_mere && PHASES[newPhase] && PHASES[newPhase].billed===true;
+  var oldBilled = !_mere && PHASES[oldPhase] && PHASES[oldPhase].billed===true;
 
   // Facture mère d'acomptes passée émise : prévenir, l'utilisateur décide.
   if(newBilled && !oldBilled){
@@ -11319,7 +11327,7 @@ function _rentaAffaires(){
     fa=fa.filter(function(f){ return !(f.parentId!=null && ids[String(f.parentId)]); })
          .sort(function(a,b){return String(a.num).localeCompare(String(b.num));});
     var ca=fa.reduce(function(s,f){return s+_rentaHT(f);},0);
-    var caEmis=fa.reduce(function(s,f){var ph=getPhase(f); return s+((ph&&ph.billed)?_rentaHT(f):0);},0);
+    var caEmis=fa.reduce(function(s,f){var ph=getPhase(f); return s+((ph&&ph.billed&&!_faEstMere(f))?_rentaHT(f):0);},0);
     // PO de remplacement à nos frais (cf _bcEstRemplacement) : coût à part, perte expliquée.
     var posN=pos.filter(function(bc){return !_bcEstRemplacement(bc);}), posR=pos.filter(_bcEstRemplacement);
     var cout=posN.reduce(function(s,bc){return s+getBCCoutXPF(bc);},0);
@@ -14202,6 +14210,7 @@ function _reglLignes(){
     if(!f||!f.num||!f.date)return;
     var ph=(typeof PHASES!=='undefined')?PHASES[f.phase||'']:null;
     if(!ph||ph.billed!==true)return;               // pas encore émise → pas de créance
+    if(_faEstMere(f))return;                       // mère d'acomptes : ses acomptes sont les créances
     var ech=_echeanceFacture(f.date,f.delai);
     var ttc=Math.round(Number(f.ttc)||0);
     var verse=Math.min(_reglVerse(f),ttc);
@@ -24475,7 +24484,7 @@ function renderSuiviPro(){
     return st.indexOf('partiel')>=0||st==='partial';
   }
   function isPrebilled(f){
-    return f.phase==='prebilled' || (f.statut||'').toLowerCase().indexOf('pré')>=0;
+    return f.phase==='prebilled' || (f.statut||'').toLowerCase().indexOf('pré')>=0 || _faEstMere(f);
   }
 
   // Totaux. Facture GRC : encaissé et reste suivent la règle de Règlements (avoirs déduits).
@@ -37135,7 +37144,7 @@ function renderAcomptesList(){
     hintEl.innerHTML=e.reste>0?'':'<span style="color:#10b981;font-style:normal">✓ Dossier entièrement facturé.</span>';
     // Mère passée « émise » alors que ses acomptes le sont déjà : double facturation.
     var _phM=parent?getPhase(parent):null;
-    if(_phM && _phM.billed===true){
+    if(false && _phM && _phM.billed===true){ // [20/12/2026] une mère n'est plus jamais comptée (cf _faEstMere)
       hintEl.innerHTML+='<div data-mere-emise="1" style="margin-top:6px;padding:6px 8px;border:1px solid rgba(244,63,94,.5);background:rgba(244,63,94,.1);border-radius:4px;color:#fca5a5;font-style:normal;line-height:1.45">'+
         '⚠ Cette facture mère est en phase « '+esc(_phM.label)+' » (émise) : elle est comptée <strong>en plus</strong> de ses acomptes. '+
         'Repasse sa phase en « Chantier en cours » (non facturée) ; le reste se facture par une facture de <strong>Solde</strong>.</div>';
@@ -37665,7 +37674,7 @@ async function saveFA(){
   // ⭐ RÈGLES 1 + 3 — Propagation Facture → Devis (phase + statut)
   // Si la facture est en phase billed, on s'assure que le devis lié reflète cette étape.
   // Si la facture est payée/partielle, on ajoute 'facture' au phaseHistory du devis.
-  if(f.phase && PHASES[f.phase] && PHASES[f.phase].billed===true && typeof propagateFacturePhaseToDevis==='function'){
+  if(f.phase && PHASES[f.phase] && PHASES[f.phase].billed===true && !_faEstMere(f) && typeof propagateFacturePhaseToDevis==='function'){
     try{ propagateFacturePhaseToDevis(f, f.phase); }catch(e){console.warn('propagateFacturePhaseToDevis (saveFA):',e);}
   }
   if(typeof propagateFactureStatusToDevis==='function'){
@@ -37762,7 +37771,7 @@ function syncFactureToSuivi(f){
   // dans le miroir Suivi QUE si la phase est billed (livre / recu).
   var fPhase=f.phase||'';
   var fPhaseObj=(typeof PHASES!=='undefined')?PHASES[fPhase]:null;
-  var fPhaseIsBilled = fPhaseObj && fPhaseObj.billed===true;
+  var fPhaseIsBilled = fPhaseObj && fPhaseObj.billed===true && !_faEstMere(f);
   var miroirDateEnvoi  = fPhaseIsBilled ? (f.date||'') : '';
   var miroirDateButoir = fPhaseIsBilled ? bd           : '';
   var miroir={
