@@ -7741,6 +7741,7 @@ function _jrMajBadges(){
 }
 // Versions du GRC mises en ligne (onglet « Mises à jour du GRC »), la plus récente d'abord.
 var GRC_MAJ=[
+  ['2026-12-24','📊 Dashboard : le réellement facturé de l\u2019année passe en tête, en HT par type (fourniture, prestation, mixte) avec l\u2019encaissé, le bénéfice fourniture et le chiffre global avant charges. Les devis par type (bookings) restent dessous, en discret, sans les révisions Obsolète qui comptaient deux fois le même devis.'],
   ['2026-12-20','📲 Bouton widget : plus de copier-coller. Le widget se met à jour tout seul depuis le GRC ; le bouton affiche l\u2019heure de la prochaine mise à jour et comment la lancer tout de suite.'],
   ['2026-12-20','🧾 Facture mère d\u2019acomptes : jamais comptée comme vente, quelle que soit sa phase (CA, TGC, À recouvrer, Suivi). Seuls ses acomptes et son solde comptent.'],
   ['2026-12-20','📲 Envoyer au widget : le bouton « Partager » n’apparaît plus que sur le téléphone Android. Sur le PC, il ouvrait le partage de Windows et marquait l’envoi comme fait alors qu’il n’arrivait pas au widget.'],
@@ -18544,6 +18545,72 @@ function getMonthlyCumulative(monthly){
 // Appelé quand body.theme-pro est actif. Remplace le HTML du dashboard par
 // la version "fintech" : KPIs avec sparklines, gros graphique d'évolution,
 // donut, alertes.
+// Le réellement facturé d'une année, par type (HT, encaissé TTC), et le bénéfice fourniture.
+// Mêmes sources que l'Administratif (computeAdminReport), Règlements (_reglParFacture) et Rentabilité (_rentaAffaires) :
+// une affaire (PO rapprochés) compte une fois, dans l'année de sa dernière facture émise.
+function _dashTypeFact(t){ t=t||'Fourniture'; return (t.indexOf('Prestation')>=0&&t.indexOf('Fourniture')>=0)?'M':(t.indexOf('Prestation')>=0?'P':'F'); }
+function _dashReel(an){
+  an=String(an);
+  var rep=computeAdminReport(an+'-01-01',an+'-12-31'), regl=_reglParFacture();
+  var o={an:an,n:rep.factures.length,ht:Math.round(rep.caHT||0),F:{n:0,ht:0,enc:0},P:{n:0,ht:0,enc:0},M:{n:0,ht:0,enc:0},benefF:0,caF:0,nAff:0};
+  rep.factures.forEach(function(f){ var b=o[_dashTypeFact(f.type)], L=regl[f.id]; b.n++; b.ht+=Number(f.ht)||0; if(L) b.enc+=Number(L.verse)||0; });
+  // Un avoir de l'année (HT négatif, comme dans l'Administratif) se déduit du type de sa facture.
+  (rep.avoirs||[]).forEach(function(a){ var f=(DB.factures||[]).find(function(x){ return x.id===a.avoirOf; }); o[_dashTypeFact(f&&f.type)].ht+=Number(a.ht)||0; });
+  ['F','P','M'].forEach(function(k){ o[k].ht=Math.round(o[k].ht); o[k].enc=Math.round(o[k].enc); });
+  var anF=function(f){ return String(f.dateEnvoi||f.date||'').slice(0,4); };
+  _rentaAffaires().forEach(function(a){
+    if(a.sansFacture||a.verifier||!(a.factures||[]).length) return;
+    var y=a.factures.filter(function(f){ return regl[f.id]; }).map(anF).sort().pop();
+    if(y===an){ o.benefF+=a.benef||0; o.caF+=a.ca||0; o.nAff++; }
+  });
+  o.benefF=Math.round(o.benefF); o.caF=Math.round(o.caF);
+  o.global=o.benefF+o.P.ht+o.M.ht;
+  return o;
+}
+function _dashReelHtml(an){
+  var o; try{ o=_dashReel(an); }catch(e){ return ''; }
+  var pc=function(v,t){ return t>0?Math.round(v/t*100):0; }, pc1=function(v,t){ return t>0?(Math.round(v/t*1000)/10).toLocaleString('fr-FR'):'0'; };
+  var carte=function(lab,ic,col,b,bas){
+    return '<div style="background:var(--bg3,#18212c);border:1px solid var(--border,#24303d);border-top:3px solid '+col+';border-radius:10px;padding:12px 14px">'+
+      '<div class="kpi-label"><i class="ti '+ic+'"></i>'+lab+'</div>'+
+      '<div data-money style="font-size:26px;font-weight:700;color:'+col+';font-variant-numeric:tabular-nums;margin:4px 0 2px">'+fNloc(b.ht)+'</div>'+
+      '<div style="color:var(--muted);font-size:12px">'+b.n+' facture'+(b.n>1?'s':'')+' · '+pc(b.ht,o.ht)+' % du facturé</div>'+
+      '<div style="display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin-top:3px"><span>Encaissé TTC</span><b data-money style="color:var(--text);font-weight:600;font-variant-numeric:tabular-nums">'+fNloc(b.enc)+'</b></div>'+
+      '<div style="height:5px;border-radius:3px;background:var(--border,#24303d);margin-top:8px;overflow:hidden"><i style="display:block;height:100%;width:'+Math.min(100,pc(b.enc,b.ht))+'%;background:'+col+'"></i></div>'+
+      '<div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border,#24303d);font-size:12px">'+bas+'</div>'+
+      '</div>';
+  };
+  var sans='<span style="color:var(--muted-soft)">Marge : non calculée (pas de coût saisi)</span>';
+  var benef='Bénéfice <b data-money style="color:var(--green)">'+fNloc(o.benefF)+'</b> · marge <b style="color:var(--green)">'+pc1(o.benefF,o.caF)+' %</b><br>'+
+    '<span style="color:var(--muted-soft);font-size:11px">achat Emerson, fret, douane et remplacements déduits · '+o.nAff+' affaire'+(o.nAff>1?'s':'')+'</span>';
+  return '<div style="background:linear-gradient(180deg,rgba(45,212,191,.07),transparent 70%),var(--bg2,#121821);border:1px solid rgba(45,212,191,.35);border-radius:12px;padding:16px 18px;margin-bottom:14px">'+
+    '<div style="display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;justify-content:space-between">'+
+      '<div><div style="font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)">✅ Réellement facturé '+o.an+' · HT</div>'+
+        '<div style="font-size:34px;font-weight:700;color:#2dd4bf;font-variant-numeric:tabular-nums"><span data-money>'+fNloc(o.ht)+'</span> <span style="font-size:15px;color:var(--muted)">XPF</span></div>'+
+        '<div style="color:var(--muted);font-size:12px">'+o.n+' factures émises · même chiffre que l\'Administratif</div></div>'+
+      '<div style="text-align:right"><div style="font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)">Chiffre global avant charges</div>'+
+        '<div style="font-size:22px;font-weight:700;color:var(--text);font-variant-numeric:tabular-nums"><span data-money>'+fNloc(o.global)+'</span> <span style="font-size:12px;color:var(--muted)">XPF</span></div>'+
+        '<div style="color:var(--muted-soft);font-size:11px">bénéfice fourniture + prestation + mixte · charges à déduire par la compta</div></div>'+
+    '</div>'+
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:14px">'+
+      carte('Fourniture','ti-tools','var(--blue)',o.F,benef)+
+      carte('Prestation','ti-stethoscope','var(--green)',o.P,sans)+
+      carte('Mixte','ti-asterisk','var(--purple)',o.M,sans)+
+    '</div>'+
+  '</div>';
+}
+// Bookings par type, en discret sous le réellement facturé (devis de l'année, TTC, révisions Obsolète retirées).
+function _dashBandeBookings(byType,fy){
+    var c=function(k,lab){var b=byType[k];return '<span>'+lab+' <b data-money style="color:#b8c4d2;font-weight:600">'+fNloc(b.montant)+'</b> · '+b.count+' devis</span>';};
+    var a=function(k){return '<span><b data-money style="color:#b8c4d2;font-weight:600">'+fNloc(byType[k].acc||0)+'</b></span>';};
+    var row='display:grid;grid-template-columns:minmax(150px,190px) repeat(3,1fr);gap:10px;align-items:center;padding:3px 0';
+    var lab='font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)';
+    return '<div style="background:rgba(10,14,20,.55);border:1px solid var(--border,#24303d);border-radius:10px;padding:10px 14px;opacity:.85;margin-bottom:14px;color:var(--muted);font-size:12px">'+
+      '<div style="'+row+'"><span style="'+lab+'">Bookings · devis '+fy+' TTC</span>'+c('Fourniture','Fourniture')+c('Prestation','Prestation')+c('Mixte','Mixte')+'</div>'+
+      '<div style="'+row+'"><span style="'+lab+'">dont acceptés, à facturer</span>'+a('Fourniture')+a('Prestation')+a('Mixte')+'</div>'+
+      '<div style="font-size:11px;color:var(--muted-soft);margin-top:2px">Révisions « Obsolète » retirées : elles comptaient deux fois le même devis.</div>'+
+      '</div>';
+}
 function rDashPro(){
   var page=document.getElementById('page-dashboard');
   if(!page) return;
@@ -18646,9 +18713,12 @@ function rDashPro(){
     else if(t.indexOf('Prestation')>=0) t='Prestation';
     else if(t.indexOf('Fourniture')>=0) t='Fourniture';
     var bucket=byType[t]||byType.Mixte;
+    var st=d.status||'';
+    // Une révision Obsolète est remplacée par une autre : la compter ferait deux fois le même devis.
+    if(st==='Obsolète') return;
     bucket.count++;
     bucket.montant+=devisTtc(d);
-    var st=d.status||'';
+    if(st==='Accepté') bucket.acc=(bucket.acc||0)+devisTtc(d);
     if(st==='Accepté'||st==='Facturé'){bucket.accepted++;bucket.pertinents++;}
     else if(st==='Refusé'){bucket.pertinents++;} // [22/05/2026] Envoyé exclu (non tranché) — cohérent avec _calcKpiDV
   });
@@ -18806,7 +18876,7 @@ function rDashPro(){
   // Restant à recouvrer par mois d'émission : le cumul finit sur le total de la carte.
   var restMonthly=getMonthlyTotals(faFy,factureReste,'dateEnvoi');
 
-  var html='<div class="kpi-grid-pro">';
+  var html=_dashReelHtml(fy)+_dashBandeBookings(byType,fy)+'<div class="kpi-grid-pro">';
   // === HELPER : badge "?" tooltip pédagogique (réutilisé sur les 4 KPIs) ===
   // Même pattern que renderSuivi (ligne 15493) : <span title="..."> natif HTML.
   // Au survol, le navigateur affiche un tooltip multi-ligne (les \n sont préservés).
@@ -19019,25 +19089,6 @@ function rDashPro(){
       '</div>';
   }
   html+='</div>';
-  html+='</div>';
-
-  // Sous-grille : 3 KPIs par type d'activité
-  html+='<div class="kpi-grid-pro-3">';
-  html+='<div class="kpi-pro" style="border-top:2px solid var(--blue)">'+
-    '<div class="kpi-label"><i class="ti ti-tools"></i>Fourniture</div>'+
-    '<div class="kpi-value" data-money style="color:var(--blue)" data-money>'+fNloc(byType.Fourniture.montant)+'</div>'+
-    '<div class="kpi-sub">XPF · '+pctType(byType.Fourniture.montant).toFixed(0)+'% · '+byType.Fourniture.count+' devis</div>'+
-    '</div>';
-  html+='<div class="kpi-pro" style="border-top:2px solid var(--green)">'+
-    '<div class="kpi-label"><i class="ti ti-stethoscope"></i>Prestation</div>'+
-    '<div class="kpi-value" data-money style="color:var(--green)" data-money>'+fNloc(byType.Prestation.montant)+'</div>'+
-    '<div class="kpi-sub">XPF · '+pctType(byType.Prestation.montant).toFixed(0)+'% · '+byType.Prestation.count+' devis</div>'+
-    '</div>';
-  html+='<div class="kpi-pro" style="border-top:2px solid var(--purple)">'+
-    '<div class="kpi-label"><i class="ti ti-asterisk"></i>Mixte</div>'+
-    '<div class="kpi-value" data-money style="color:var(--purple)" data-money>'+fNloc(byType.Mixte.montant)+'</div>'+
-    '<div class="kpi-sub">XPF · '+pctType(byType.Mixte.montant).toFixed(0)+'% · '+byType.Mixte.count+' devis</div>'+
-    '</div>';
   html+='</div>';
 
   // Row : devis récents + alertes
