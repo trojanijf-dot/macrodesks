@@ -7629,7 +7629,7 @@ function _alerterDoublonsFactures(){
 // Stockage : DB.journal, synchronisé par le canal params ; purgé au-delà de 5 jours.
 var JOURNAL_JOURS=5, JOURNAL_MAX=3000;
 var _JR_COLS={factures:'Facture',devis:'Devis',bcs:'Bon de commande',bls:'Bon de livraison',avoirs:'Avoir'};
-var _JR_IGNORE={_manuallyEditedAt:1,_modifiedAt:1,_updatedAt:1,_propagating:1,_lastSyncedAt:1,suiviId:1,_previousStatus:1,_empreinte:1};
+var _JR_IGNORE={_manuallyEditedAt:1,_modifiedAt:1,_updatedAt:1,_propagating:1,_lastSyncedAt:1,suiviId:1,_previousStatus:1,_empreinte:1,_majMobile:1};
 var _JR_LIB={num:'N°',rev:'Révision',date:'Date',client:'Client',objet:'Objet',phase:'Phase',status:'Statut',type:'Type',
   ttc:'Montant TTC',ht:'Montant HT',tgc:'TGC',total:'Total',paye:'Payé',bcClientSLN:'N° BC client',bcClientSLNDate:'Date BC client',
   bcClientRef:'Réf. BC client',bcClientDate:'Date BC client (réf.)',_importPONum:'N° PO client',dateReceptionBC:'Date réception BC',
@@ -7741,6 +7741,7 @@ function _jrMajBadges(){
 }
 // Versions du GRC mises en ligne (onglet « Mises à jour du GRC »), la plus récente d'abord.
 var GRC_MAJ=[
+  ['2026-12-26','📱 Paiement saisi sur le téléphone : Règlements, Suivi et Dashboard se mettent à jour tout seuls, y compris après une mise en veille du PC. Une fiche restée ouverte n’écrase plus une saisie du téléphone : le GRC demande d’abord.'],
   ['2026-12-25','🔁 PO de remplacement : une case « Pièce de remplacement livrée le » garde la vraie date de livraison. Le Suivi commandes l’affiche à la place de la date du premier BL ; le délai moyen fournisseur ne change pas.'],
   ['2026-12-25','📱 Traçabilité du devis : une étape mise à jour depuis le téléphone porte la marque 📱, avec sa note interne et la fin prévue. Rien ne s’imprime sur les documents client.'],
   ['2026-12-24','📊 Dashboard : le réellement facturé de l\u2019année passe en tête, en HT par type (fourniture, prestation, mixte) avec l\u2019encaissé, le bénéfice fourniture et le chiffre global avant charges. Les devis par type (bookings) restent dessous, en discret, sans les révisions Obsolète qui comptaient deux fois le même devis.'],
@@ -60939,6 +60940,14 @@ function critProceed(){
   // Si updated_by === _currentUserId (multi-tab du même user), pas de warning.
   var _openedSnapshots = {};
 
+  // [26/12/2026] Écrite depuis le téléphone APRÈS l'ouverture de la fiche : même compte que
+  // le PC, donc l'exception « même utilisateur » la laissait écraser en silence.
+  // _majMobile = updated_at de la ligne juste avant l'écriture du téléphone (heure serveur).
+  function _mobileDepuis(data, snapshot){
+    var a = Date.parse(data && data._majMobile || ''), b = Date.parse(snapshot || '');
+    return !isNaN(a) && !isNaN(b) && a >= b;
+  }
+
   // ===== Phase 3 : Realtime push via Supabase Realtime =====
   // Mutex anti-rebond CRITIQUE : empêche les remote events (qui mutent DB)
   // de déclencher un re-push via _supaSyncSchedule. Sans ce flag : remote
@@ -61455,7 +61464,7 @@ function critProceed(){
       }
       // Updated_at différent : changement détecté.
       // Si c'est le même user que nous (multi-tab du même login), pas d'alerte.
-      if (current.updated_by && _currentUserId && current.updated_by === _currentUserId) {
+      if (current.updated_by && _currentUserId && current.updated_by === _currentUserId && !_mobileDepuis(current.data, snapshot)) {
         _openedSnapshots[snapKey] = current.updated_at;
         return true;
       }
@@ -61564,6 +61573,7 @@ function critProceed(){
       if (status === 'SUBSCRIBED') {
         _remoteSubscribed = true;
         _toast('🟢 Sync temps réel activée', 'ok');
+        _rattraper(); // ce qui a changé pendant la coupure n'est jamais renvoyé par le canal
       } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
         _remoteSubscribed = false;
         if (status !== 'CLOSED') {
@@ -61574,6 +61584,36 @@ function critProceed(){
     });
     _remoteChannel = ch;
   }
+
+  // [26/12/2026] Rattrapage après une coupure (veille du PC, réseau) : les changements faits
+  // pendant ce temps, au téléphone par exemple, ne sont pas renvoyés par le canal temps réel.
+  // Compare les dates de modification et relit seulement les lignes changées ; elles passent
+  // par _onRemoteChange, qui garde toute modification locale non envoyée. N'écrit rien.
+  var _rattrapeEnCours = false, _rattrapeLe = 0;
+  async function _rattraper(){
+    if (!sbClient || !_bootDone || _rattrapeEnCours || _syncInFlight || Date.now() - _rattrapeLe < 10000) return;
+    _rattrapeEnCours = true; _rattrapeLe = Date.now();
+    try {
+      await Promise.all(REALTIME_TABLES.map(async function(t){
+        var avant = Object.assign({}, _rowSynced[t]), r = await sbClient.from(t).select('id, updated_at');
+        if (r.error) return;
+        var ids = (r.data || []).filter(function(x){ var m = (_meta[t] || {})[String(x.id)]; return !m || m.updated_at !== x.updated_at; }).map(function(x){ return x.id; });
+        for (var i = 0; i < ids.length; i += 50) {
+          var l = await sbClient.from(t).select('id, data, created_at, created_by, updated_at, updated_by').in('id', ids.slice(i, i + 50));
+          (l.data || []).forEach(function(x){
+            // Envoyée d'ici pendant la relecture : la nôtre est plus récente.
+            if ((_rowSynced[t] || {})[String(x.id)] === avant[String(x.id)]) _onRemoteChange(t, { eventType:'UPDATE', new:x, old:null });
+          });
+        }
+      }));
+    } catch(e) { console.warn('[supa rattrapage]', e); _rattrapeLe = 0; }
+    finally { _rattrapeEnCours = false; }
+  }
+  document.addEventListener('visibilitychange', function(){ if (!document.hidden) _rattraper(); });
+  window.addEventListener('online', function(){ setTimeout(_rattraper, 1500); });
+  // Page restée affichée pendant une veille : l'horloge a sauté.
+  var _battement = Date.now();
+  setInterval(function(){ var d = Date.now() - _battement; _battement = Date.now(); if (d > 90000 || !_remoteSubscribed) _rattraper(); }, 30000);
 
   // Handler principal d'un event Realtime. Applique le changement à DB en
   // bloquant temporairement la sync push via _applyingRemoteChange.
@@ -61645,7 +61685,7 @@ function critProceed(){
       } catch(e){}
 
       // Toast si modale ouverte sur cette entité ET ce n'est pas nous
-      if (!isFromUs && (eventType === 'INSERT' || eventType === 'UPDATE')) {
+      if ((!isFromUs || _mobileDepuis(newRow && newRow.data, _openedSnapshots[table + ':' + idStr])) && (eventType === 'INSERT' || eventType === 'UPDATE')) {
         _maybeShowReloadToast(table, idStr, newRow);
       } else if (!isFromUs && eventType === 'DELETE') {
         // Cas particulier : l'entité que je suis en train d'éditer a été supprimée
@@ -61676,6 +61716,10 @@ function critProceed(){
         try { window[entry.renderFn](); } catch(e){ console.warn('[supa realtime] re-render '+table+' failed:', e); }
       }
     });
+    // Une facture change (paiement saisi au téléphone) : Suivi et Règlements aussi, pas seulement la page Factures.
+    if (tables.indexOf('factures') >= 0 && tables.indexOf('invoices') < 0 && typeof renderSuivi === 'function') {
+      try { renderSuivi(); } catch(e){ console.warn('[supa realtime] re-render suivi failed:', e); }
+    }
     // Aussi : dashboard + historique (souvent affectés par les changements)
     try { if (typeof rDash === 'function') rDash(); } catch(e){}
     try { if (typeof renderHist === 'function') renderHist(); } catch(e){}
