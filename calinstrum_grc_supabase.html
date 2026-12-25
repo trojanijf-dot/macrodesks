@@ -7741,6 +7741,7 @@ function _jrMajBadges(){
 }
 // Versions du GRC mises en ligne (onglet « Mises à jour du GRC »), la plus récente d'abord.
 var GRC_MAJ=[
+  ['2026-12-25','🔁 PO de remplacement : une case « Pièce de remplacement livrée le » garde la vraie date de livraison. Le Suivi commandes l’affiche à la place de la date du premier BL ; le délai moyen fournisseur ne change pas.'],
   ['2026-12-25','📱 Traçabilité du devis : une étape mise à jour depuis le téléphone porte la marque 📱, avec sa note interne et la fin prévue. Rien ne s’imprime sur les documents client.'],
   ['2026-12-24','📊 Dashboard : le réellement facturé de l\u2019année passe en tête, en HT par type (fourniture, prestation, mixte) avec l\u2019encaissé, le bénéfice fourniture et le chiffre global avant charges. Les devis par type (bookings) restent dessous, en discret, sans les révisions Obsolète qui comptaient deux fois le même devis.'],
   ['2026-12-20','📲 Bouton widget : plus de copier-coller. Le widget se met à jour tout seul depuis le GRC ; le bouton affiche l\u2019heure de la prochaine mise à jour et comment la lancer tout de suite.'],
@@ -12429,6 +12430,13 @@ function _suiviCommandes(){
       statut={k:'attente', label:'Commande lancée'+(lanceR?' le '+fD(lanceR):'')+' — en attente', lanceeLe:lanceR,
               remplacement:true, premiereLivraison:statut.livreeLe||''};
     }
+    // Remplacement livré : la commande est livrée à la date de la BONNE pièce, pas à celle du
+    // 1er BL. Date non saisie = pas de date (jamais celle de la pièce erronée).
+    var remplLivres=pos.filter(function(bc){return _bcEstRemplacement(bc) && String(bc.status||'')==='Livré';});
+    if(statut.k==='livre' && remplLivres.length){
+      var datesR=remplLivres.map(function(bc){return bc.remplacement.livreLe||'';});
+      statut={k:'livre', label:'Livrée', livreeLe:datesR.every(Boolean)?datesR.sort().pop():'', bl:'', remplacement:true, premiereLivraison:statut.livreeLe||''};
+    }
     var contact=String(pos[0].clientFinal||'');
     out.push({
       pos:pos, factures:a.factures, bls:bls, client:_rentaClient(pos[0]), contact:contact,
@@ -12467,10 +12475,12 @@ function _scPlusJours(d,n){ var x=new Date(String(d).slice(0,10)+'T00:00:00Z'); 
 function _scDelais(liste){
   var par={}, tous=[];
   (liste||[]).forEach(function(c){
-    if(!c || c.statut.k!=='livre' || !c.statut.livreeLe) return;
+    // Délai fournisseur : la 1re livraison, jamais celle du remplacement (elle fausserait la moyenne).
+    var le=c && (c.statut.premiereLivraison||c.statut.livreeLe);
+    if(!c || c.statut.k!=='livre' || !le) return;
     var po=c.pos.filter(function(x){ return !_bcEstRemplacement(x); }).map(function(x){ return x.date; }).filter(Boolean).sort()[0];
     if(!po) return;
-    var j=_scJours(po,c.statut.livreeLe); if(!(j>0)) return;
+    var j=_scJours(po,le); if(!(j>0)) return;
     (par[c.client]=par[c.client]||[]).push(j); tous.push(j);
   });
   var st=function(a){ return a.length?{n:a.length, moy:Math.round(a.reduce(function(x,y){ return x+y; },0)/a.length), min:Math.min.apply(null,a), max:Math.max.apply(null,a)}:null; };
@@ -12816,7 +12826,7 @@ function renderSuiviCommandes(){
     var arts=c.articles.slice(0,4).map(function(x){return '<b>'+fN(x.qte)+' ×</b> '+(x.code?esc(x.code)+' · ':'')+esc(x.des||x.ref);}).join('<br>')+
       (c.articles.length>4?'<br><span class="sc-tag">+ '+(c.articles.length-4)+' autre(s) article(s)</span>':'');
     var st=c.statut.k==='livre'
-      ? '<span class="sc-st ok">Livrée</span>'+(c.statut.livreeLe?'<div class="sc-tag">le '+fD(c.statut.livreeLe)+(c.statut.bl?' · '+esc(c.statut.bl):'')+'</div>':'')
+      ? '<span class="sc-st ok">Livrée</span>'+(c.statut.livreeLe?'<div class="sc-tag">le '+fD(c.statut.livreeLe)+(c.statut.bl?' · '+esc(c.statut.bl):'')+'</div>':(c.statut.remplacement?'<div class="sc-tag" style="color:#fb923c">date de livraison du remplacement à renseigner sur le PO</div>':''))
       : '<span class="sc-st att">'+esc(c.statut.label)+'</span>';
     if(c.statut.k==='attente' && c.livraison){
       var _lv=c.livraison;
@@ -40430,6 +40440,7 @@ function _bcRemplLire(){
   if(!_bcRempl) return null;
   var r={remplace:_bcRempl.remplace!=null&&_bcRempl.remplace!==''?_bcRempl.remplace:null, motif:_bcRempl.motif||'', piece:_bcRempl.piece||''};
   if(/^avoir/.test(r.piece) && Number(_bcRempl.avoir)>0) r.avoir=Number(_bcRempl.avoir);
+  if(/^\d{4}-\d\d-\d\d$/.test(_bcRempl.livreLe||'')) r.livreLe=_bcRempl.livreLe;
   return r;
 }
 function _bcRemplBascule(on){ _bcRempl=on?(_bcRempl||{remplace:null,motif:BC_REMPL_MOTIFS[0],piece:''}):null; _bcRemplRendre(); }
@@ -40461,7 +40472,8 @@ function _bcRemplRendre(){
         '<div class="form-group"><label>Remplace le PO (celui de la pièce erronée)</label>'+sel('bc-rempl-po','remplace',[['','— choisir le PO de la pièce erronée —']].concat(cands.map(function(x){return [x.id,lib(x)];})),r.remplace)+'</div>'+
         '<div class="form-group"><label>Motif</label>'+sel('bc-rempl-motif','motif',BC_REMPL_MOTIFS.map(function(m){return [m,m];}),r.motif)+'</div>'+
         '<div class="form-group"><label>Pièce erronée</label>'+sel('bc-rempl-piece','piece',Object.keys(BC_REMPL_PIECE).map(function(k){return [k,BC_REMPL_PIECE[k]];}),r.piece)+'</div>'+
-        (/^avoir/.test(r.piece||'')?'<div class="form-group"><label>Montant de l\'avoir Emerson ('+esc(gvg('bc-devise')||'AUD')+')'+(r.piece==='avoir_recu'?' — réduit la perte':' — compté une fois reçu')+'</label><input class="form-input" type="number" step="0.01" id="bc-rempl-avoir" value="'+(Number(r.avoir)>0?Number(r.avoir):'')+'" oninput="_bcRemplMaj(\'avoir\',this.value)"></div>':'<div></div>')+
+        (/^avoir/.test(r.piece||'')?'<div class="form-group"><label>Montant de l\'avoir Emerson ('+esc(gvg('bc-devise')||'AUD')+')'+(r.piece==='avoir_recu'?' — réduit la perte':' — compté une fois reçu')+'</label><input class="form-input" type="number" step="0.01" id="bc-rempl-avoir" value="'+(Number(r.avoir)>0?Number(r.avoir):'')+'" oninput="_bcRemplMaj(\'avoir\',this.value)"></div>':'')+
+        '<div class="form-group"><label>Pièce de remplacement livrée le</label><input class="form-input" type="date" id="bc-rempl-livre" value="'+esc(r.livreLe||'')+'" oninput="_bcRemplMaj(\'livreLe\',this.value)"></div>'+
       '</div>'+
       '<div style="font-size:11px;color:var(--muted);margin-top:4px">Facture client : '+fInfo+'. Le coût de ce PO est compté comme une perte (remplacement à nos frais) dans la rentabilité. Il passe « Livré » à la main, à l\'arrivée de la pièce.</div>'+
       _bcRemplAlertes(eBCid,dateIci,r).map(function(a){return '<div data-rempl-alerte style="margin-top:6px;padding:6px 9px;border:1px solid rgba(248,113,113,.55);background:rgba(248,113,113,.08);border-radius:6px;font-size:11px;color:#fca5a5">⚠ '+esc(a)+'</div>';}).join('')+
