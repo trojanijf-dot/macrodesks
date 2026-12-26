@@ -7780,6 +7780,7 @@ function _jrMajBadges(){
 }
 // Versions du GRC mises en ligne (onglet « Mises à jour du GRC »), la plus récente d'abord.
 var GRC_MAJ=[
+  ['2026-12-26','✈️ Expéditions Emerson : un transmetteur livré avec son manifold était oublié à la lecture (« reste 1 à expédier » à tort, et absent de la liste de colisage du BL). Corrigé. Nouveaux boutons « Relire les documents » et « Supprimer » dans la fiche d’une expédition.'],
   ['2026-12-26','✈️ Expéditions Emerson : la confirmation de vol KALGIN et le bordereau d’enlèvement se déposent aussi. Le vol, l’arrivée prévue à Nouméa et la lettre de transport s’affichent. Ces documents ne portent pas le n° de PO : le GRC les rattache par le n° de suivi, sinon il demande la commande.'],
   ['2026-12-26','🚚 Nouvelle section « Expéditions Emerson » : déposez le packing slip, la proforma, la facture commerciale et la fiche KALGIN. Le GRC les lit, les compare au PO, les classe, et calcule l’échéance de paiement à partir de la facture commerciale. Le packing slip se reprend en un clic dans le bon de livraison.'],
   ['2026-12-26','📱 Paiement saisi sur le téléphone : Règlements, Suivi et Dashboard se mettent à jour tout seuls, y compris après une mise en veille du PC. Une fiche restée ouverte n’écrase plus une saisie du téléphone : le GRC demande d’abord.'],
@@ -49174,7 +49175,8 @@ function parseColisagePdfItems(items){
       var mBox=t.match(/^(\d{1,3})\s+((?:Ctn|Box|Crate|Plt|Pallet|Carton|Skid)\b.*)$/i);
       // (?:(\d+)\s+)? : le PO Line optionnel DOIT être suivi d'un espace, sinon un
       // modèle commençant par des chiffres (ex "3051TG2A21AB4" sans PO Line) serait amputé.
-      var mItem=t.match(/^(\d+\.\d+)\s+(?:(\d+)\s+)?(\S+)\s+(\d+(?:\.\d+)?\s*[A-Z]{1,3})\s+(\d+(?:\.\d+)?\s*[A-Z]{1,3})$/);
+      // Appareil monté (transmetteur sur manifold) : n° à 3 niveaux, « 2.1.1 ».
+      var mItem=t.match(/^(\d+(?:\.\d+)+)\s+(?:(\d+)\s+)?(\S+)\s+(\d+(?:\.\d+)?\s*[A-Z]{1,3})\s+(\d+(?:\.\d+)?\s*[A-Z]{1,3})$/);
       if(mBox){res.items.push({type:'box',boxNo:mBox[1],desc:mBox[2]});cur=null;inSerials=false;sawFirstBox=true;continue;}
       if(mItem){
         cur={type:'line',lineNo:mItem[1],poLine:mItem[2]||'',model:mItem[3],desc:'',custRef:'',hts:'',
@@ -49565,6 +49567,11 @@ function _expLireTransport(items){
   }
   return null;
 }
+// Appareil livré monté : Emerson l'imprime en n° à 3 niveaux, avec ses composants dessous
+// (« Assemble to Order Line: 2.1.1 »). Un composant n'est pas un article de plus.
+function _expAssembler(L){
+  return L.filter(function(l){ var p=l.avec&&L.find(function(x){ return x!==l&&x.no===l.avec; }); if(!p) return true; (p.comp=p.comp||[]).push({ref:l.ref,sn:l.sn}); return false; }).map(function(l){ delete l.no; delete l.avec; return l; });
+}
 function _expLirePdf(items){
   var tr=_expLireTransport(items); if(tr) return tr;
   var tout=items.map(function(i){ return i.str; }).join('\n'),type=_expType(tout); if(!type) return null;
@@ -49574,23 +49581,28 @@ function _expLirePdf(items){
   if(type==='packing'){
     h.items.forEach(function(x){
       if(x.type==='box'){ var m=/(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)\s*CM/i.exec(x.desc),k=/(\d+(?:\.\d+)?)\s*KG/i.exec(x.desc); d.colis.push({dims:m?[+m[1],+m[2],+m[3]]:null,kg:k?+k[1]:0}); }
-      else d.lignes.push({ref:x.model,des:String(x.desc||'').split('\n')[0],qte:_expNb(x.qtyShipped),sn:(x.serials||[]).map(function(s){ return s.serial; }),orig:((x.serials||[])[0]||{}).origin||''});
+      else d.lignes.push({no:x.lineNo,avec:(/Assemble to Order Line:\s*([\d.]+)/i.exec(x.desc||'')||[])[1]||'',ref:x.model,des:String(x.desc||'').split('\n')[0],qte:_expNb(x.qtyShipped),sn:(x.serials||[]).map(function(s){ return s.serial; }),orig:((x.serials||[])[0]||{}).origin||''});
     });
     d.nbColis=_expNb(h.totalPackages)||d.colis.length; d.brut=_expNb((/([\d.,]+)\s*KG/i.exec(h.totalGross)||[])[1]); d.net=_expNb((/([\d.,]+)\s*KG/i.exec(h.totalNet)||[])[1]);
     d.vol=d.colis.length&&d.colis.every(function(c){ return c.dims; })&&d.colis.length===d.nbColis?d.colis.reduce(function(s,c){ return s+c.dims[0]*c.dims[1]*c.dims[2]/1e6; },0):_expNb((/([\d.,]+)\s*M3/i.exec(h.totalVolume)||[])[1]);
   } else {
     d.numFacture=_expSous(items,'Invoice No:'); d.dateFacture=_expDate(_expSous(items,'Invoice Date:')); d.termes=_expSous(items,'Payment Terms:');
-    var cur=null; _expLignesPdf(items).forEach(function(l){
-      var m=/^(\d+\.\d+)\s+(?:\d+\s+){0,2}(\S+)\s+(\d+(?:\.\d+)?)\s*[A-Z]{1,3}\s+([\d,]+\.\d{2})\s+([\d,]+\.\d{2})$/.exec(l.text);
-      if(m){ cur={ref:m[2],des:'',qte:+m[3],pu:_expNb(m[4]),total:_expNb(m[5]),sn:[],orig:''}; d.lignes.push(cur); return; }
+    var cur=null,TL=_expLignesPdf(items),pg=0,entete=false; TL.forEach(function(l){
+      // Pages 2 et + : le cartouche est réimprimé, on reprend après le titre des colonnes.
+      if(l.page!==pg){ pg=l.page; entete=pg>1&&TL.some(function(x){ return x.page===pg&&/\bDescription\b/.test(x.text)&&/\bNo\b/.test(x.text); }); }
+      if(entete){ if(/\bDescription\b/.test(l.text)&&/\bNo\b/.test(l.text)) entete=false; return; }
+      var m=/^(\d+(?:\.\d+)+)\s+(?:\d+\s+){0,2}(\S+)\s+(\d+(?:\.\d+)?)\s*[A-Z]{1,3}(?:\s+([\d,]+\.\d{2})\s+([\d,]+\.\d{2}))?$/.exec(l.text);
+      if(m){ cur={no:m[1],ref:m[2],des:'',qte:+m[3],pu:m[4]?_expNb(m[4]):null,total:m[5]?_expNb(m[5]):null,sn:[],orig:''}; d.lignes.push(cur); return; }
       var t=/^(?:Total|Shipment Total)\s*\(([A-Z]{3})\):?\s*([\d,.]+)$/.exec(l.text)||/Total\s*\(([A-Z]{3})\):\s*([\d,.]+)$/.exec(l.text); if(t){ d.devise=t[1]; d.montant=_expNb(t[2]); }
       var fr=/Freight and Handling:\s*([\d,.]+)$/.exec(l.text); if(fr) d.fret=_expNb(fr[1]);
       if(/^(Please Remit|Handled by)/i.test(l.text)) cur=null;
       if(!cur) return;
-      var s=/^(\d+)\s+(.*?)\s*([A-Z0-9]{7,})\s+([A-Z][A-Za-z ]+)$/.exec(l.text); if(s){ cur.sn.push(s[3]); cur.orig=s[4].trim(); return; }
+      var as=/Assemble to Order Line:\s*([\d.]+)/i.exec(l.text); if(as){ cur.avec=as[1]; return; }
+      var s=/^(\d+)\s+(.*?)\s*((?=[A-Z0-9]*\d)[A-Z0-9]{7,})\s+([A-Z][A-Za-z ]+)$/.exec(l.text); if(s){ cur.sn.push(s[3]); cur.orig=s[4].trim(); return; }
       if(!cur.des&&!/Unit#/.test(l.text)) cur.des=l.text;
     });
   }
+  d.lignes=_expAssembler(d.lignes);
   return d;
 }
 function _expLireExcel(buf){
@@ -49630,7 +49642,7 @@ function _expFusion(e,o){
   if(d.type==='kalgin'){ e.enlevPrevu=d.enlevement||''; e.pickup=d.pickup; if(!e.docs.packing&&d.colis.length){ e.colis=d.colis; e.nbColis=d.colis.reduce(function(s,c){ return s+c.nb; },0); e.brut=d.colis.reduce(function(s,c){ return s+c.kg; },0); } if(!e.pretLe) e.pretLe=e.enlevPrevu; }
   if(d.type==='proforma') e.proforma={num:d.numFacture,date:d.dateFacture,montant:d.montant||0,devise:d.devise||''};
   if(d.type==='commerciale'){ var j=/(\d+)/.exec(d.termes||''); e.facture={num:d.numFacture,date:d.dateFacture||'',jours:j?+j[1]:30,termes:d.termes||'',montant:d.montant||0,devise:d.devise||'',fret:d.fret||0}; e.remiseLe=d.dateExp||d.dateFacture||''; }
-  if(d.lignes.length){ var av=e.lignes||[]; e.lignes=d.lignes.map(function(l){ var a=av.find(function(x){ return _expRef(x.ref)===_expRef(l.ref); })||{}; return {ref:l.ref,des:l.des||a.des||'',qte:l.qte,pu:l.pu!=null?l.pu:a.pu,sn:l.sn.length?l.sn:(a.sn||[]),orig:l.orig||a.orig||''}; }); e._sn=e._sn||{}; e._sn[d.type]=[].concat.apply([],d.lignes.map(function(l){ return l.sn; })).sort().join(); }
+  if(d.lignes.length){ var av=e.lignes||[]; e.lignes=d.lignes.map(function(l){ var a=av.find(function(x){ return _expRef(x.ref)===_expRef(l.ref); })||{}; return {ref:l.ref,des:l.des||a.des||'',qte:l.qte,pu:l.pu!=null?l.pu:a.pu,sn:l.sn.length?l.sn:(a.sn||[]),orig:l.orig||a.orig||'',comp:l.comp||a.comp||undefined}; }); e._sn=e._sn||{}; e._sn[d.type]=[].concat.apply([],d.lignes.map(function(l){ return l.sn; })).sort().join(); }
   return e;
 }
 // Documents de transport : un lot = une réservation et son bordereau. Le lien avec le PO
@@ -49704,17 +49716,23 @@ function _expNom(e){ var n=_expNbArt(e),t=(e.lignes||[]).length&&e.lignes.every(
 // Livraison client : la date du Suivi commandes, jamais recalculée ici.
 function _expLivraison(bc){ if(bc.livraisonPrevue) return 'prévue le '+fD(bc.livraisonPrevue); try{ var c=_suiviCommandes().find(function(x){ return x.pos.some(function(p){ return p.id===bc.id; }); }); if(c&&c.livraison&&c.livraison.date) return 'estimée au '+fD(c.livraison.date); }catch(e){} return '—'; }
 function _expReste(bc,L){ L=L||_expListe(bc); return L.length&&L.some(function(e){ return _expQte(e); })?Math.max(0,_expQtePO(bc)-L.reduce(function(s,e){ return s+_expQte(e); },0)):0; }
+// Référence d'une ligne telle qu'elle est au PO. Un appareil monté sur manifold porte au PO
+// la référence complète ; Emerson la coupe en deux (appareil, puis composant).
+function _expRefPO(l,PO){
+  var r=_expRef(l.ref); if(!(l.comp||[]).length||PO.some(function(p){ return _expRef(p.ref)===r; })) return r;
+  var p=PO.find(function(p){ var x=_expRef(p.ref),s=x.indexOf(r)===0?x.slice(r.length):''; return s.length>=3&&l.comp.some(function(c){ return _expRef(c.ref).indexOf(s)===0; }); }); return p?_expRef(p.ref):r;
+}
 function _expControles(bc,e){
   var R=[],ok=function(t){ R.push([1,t]); },att=function(t){ R.push([0,t]); },autres=_expListe(bc).filter(function(x){ return x.cle!==e.cle; });
-  var L=e.lignes||[],PO=(bc.lines||[]).filter(function(l){ return l&&l.ref; }),q=function(A,r){ return A.filter(function(x){ return _expRef(x.ref)===r; }).reduce(function(s,x){ return s+(Number(x.qte)||0); },0); };
+  var L=e.lignes||[],PO=(bc.lines||[]).filter(function(l){ return l&&l.ref; }),q=function(A,r){ return A.filter(function(x){ return _expRefPO(x,PO)===r; }).reduce(function(s,x){ return s+(Number(x.qte)||0); },0); };
   if(L.length){
-    var refs=L.map(function(l){ return _expRef(l.ref); }).filter(function(r,i,a){ return a.indexOf(r)===i; }),abs=refs.filter(function(r){ return !PO.some(function(p){ return _expRef(p.ref)===r; }); });
+    var refs=L.map(function(l){ return _expRefPO(l,PO); }).filter(function(r,i,a){ return a.indexOf(r)===i; }),abs=refs.filter(function(r){ return !PO.some(function(p){ return _expRef(p.ref)===r; }); });
     if(abs.length) att('Référence absente du PO : '+abs.join(', ')); else ok(refs.length>1?refs.length+' références identiques au PO':'Référence identique');
     if(!abs.length){
       var trop=refs.filter(function(r){ return q(L,r)+autres.reduce(function(s,x){ return s+q(x.lignes||[],r); },0)>q(PO,r); }),tot=_expQte(e),reste=_expReste(bc,autres.concat([e]));
       if(trop.length) att('Quantité supérieure au PO : '+trop.join(', ')); else if(reste) att('Expédition partielle : '+tot+' sur '+_expQtePO(bc)+', reste '+reste+' à expédier'); else ok('Quantité identique : '+_expQtePO(bc));
-      var prix=L.filter(function(l){ return l.pu!=null; }),ec=prix.filter(function(l){ return !PO.some(function(p){ return _expRef(p.ref)===_expRef(l.ref)&&Math.abs(Number(p.pu)-l.pu)<0.01; }); });
-      if(ec.length) ec.forEach(function(l){ var p=PO.find(function(x){ return _expRef(x.ref)===_expRef(l.ref); }); att('Prix différent du PO pour '+l.ref+' : '+_expAUD(l.pu)+' AUD facturé, '+_expAUD(p.pu)+' AUD au PO'); }); else if(prix.length) ok('Prix unitaire'+(prix.length>1?'s identiques':' identique')+' au PO');
+      var prix=L.filter(function(l){ return l.pu!=null; }),ec=prix.filter(function(l){ return !PO.some(function(p){ return _expRef(p.ref)===_expRefPO(l,PO)&&Math.abs(Number(p.pu)-l.pu)<0.01; }); });
+      if(ec.length) ec.forEach(function(l){ var p=PO.find(function(x){ return _expRef(x.ref)===_expRefPO(l,PO); }); att('Prix différent du PO pour '+l.ref+' : '+_expAUD(l.pu)+' AUD facturé, '+_expAUD(p.pu)+' AUD au PO'); }); else if(prix.length) ok('Prix unitaire'+(prix.length>1?'s identiques':' identique')+' au PO');
     }
     var sn=[].concat.apply([],L.map(function(l){ return l.sn||[]; })); if(sn.length&&sn.length!==_expQte(e)) att(sn.length+' n° de série lus pour '+_expQte(e)+' article(s)');
     var dbl=sn.filter(function(s){ return autres.some(function(x){ return (x.lignes||[]).some(function(l){ return (l.sn||[]).indexOf(s)>=0; }); }); }); if(dbl.length) att('N° de série déjà vu dans une autre expédition : '+dbl.join(', '));
@@ -49764,7 +49782,7 @@ function renderExpeditions(){
   var kpi=function(t,v,s,c){ return '<div class="ex-c"><div class="ex-s">'+t+'</div><div class="ex-v"'+(c?' style="color:'+c+'"':'')+'>'+v+'</div><div class="ex-s">'+s+'</div></div>'; },at=n('attente'),pr=n('prete'),ro=n('route'),ar=ro.map(function(x){ return x.e&&x.e.transport&&x.e.transport.arrivee; }).filter(function(d){ return d&&d>=td(); }).sort();
   var aud=function(v){ return '<span data-money>'+_expAUD(v)+' AUD</span>'; };
   var V=T.filter(function(x){ return EXP.vue==='docs'?x.e:(x.et!=='recu'||(x.ec&&!x.paye)); });
-  h.innerHTML='<div class="ex-k">'+kpi('En attente d’Emerson',at.length+' PO',aud(som(at)))+kpi('Prêtes, à enlever par KALGIN',pr.length,pr.length?pr.reduce(function(s,x){ return s+_expColis(x.e); },0)+' colis · '+_expFr(pr.reduce(function(s,x){ return s+_expKg(x.e); },0))+' kg':'aucune',pr.length?'var(--amber)':'')+kpi('En route vers Nouméa',ro.length,ar.length?'prochaine arrivée le '+fD(ar[0]):'remises à KALGIN')+kpi('Prochain paiement Emerson',du.length?fD(du[0].ec):'—',du.length?aud(du[0].m)+(du.length>1?' · '+du.length+' à venir':''):'aucune échéance lancée')+'</div>'+
+  h.innerHTML='<div class="ex-k">'+kpi('En attente d’Emerson',at.length+' PO',aud(som(at)))+kpi('Prêtes, à enlever par KALGIN',pr.length,pr.length?pr.reduce(function(s,x){ return s+_expColis(x.e); },0)+' colis · '+_expFr(pr.reduce(function(s,x){ return s+_expKg(x.e); },0))+' kg':'aucune',pr.length?'var(--amber)':'')+kpi('En route vers Nouméa',ro.length,ar.length?'prochaine arrivée le '+fD(ar[0]):'remises à KALGIN')+kpi('Prochain paiement Emerson',du.length?fD(du[0].ec):'—',du.length?(function(){ var j=du.filter(function(x){ return x.ec===du[0].ec; }),n=du.length-j.length; return aud(som(j))+(j.length>1?' · '+j.length+' factures':'')+(n?' · '+n+' plus tard':''); })():'aucune échéance lancée')+'</div>'+
     '<div class="ex-dz" id="expDz" onclick="document.getElementById(\'expFile\').click()"><b>'+(EXP.occupe?'Lecture en cours…':'Déposez ici les documents reçus d’Emerson et de KALGIN')+'</b><div class="ex-s" style="margin:4px 0 10px">Packing slip, proforma, facture commerciale, fiche KALGIN (Excel), confirmation de vol et bordereau d’enlèvement, ensemble ou au fur et à mesure.</div><button class="btn btn-teal btn-sm" type="button">Choisir les fichiers</button></div>'+
     '<div style="display:flex;gap:6px;margin:14px 0 8px">'+[['encours','En cours'],['docs','Toutes les expéditions classées']].map(function(c){ return '<button class="ex-chip'+(EXP.vue===c[0]?' on':'')+'" onclick="EXP.vue=\''+c[0]+'\';renderExpeditions()">'+c[1]+'</button>'; }).join('')+'</div>'+
     '<div class="ex-c ex-w"><table class="ex-t"><tr><th>PO CALINSTRUM</th><th>N° Emerson</th><th>Client</th><th>Matériel</th><th>Colis</th><th>Prête le</th><th>Remise à KALGIN</th><th>À payer le</th><th style="text-align:right">AUD</th></tr>'+(V.length?V.map(function(x){
@@ -49779,10 +49797,10 @@ function _expPhaseAPoser(bc,e){ return e.facture&&e.remiseLe?_expDevis(bc).filte
 function _expFiche(bc,e,i){
   var neuf=i>=0,x={et:_expEtat(bc,e),e:e,ec:_expEcheance(e),paye:_expPayee(bc,e)},dl=function(k,v){ return v?'<dt>'+k+'</dt><dd>'+v+'</dd>':''; },sn=[].concat.apply([],(e.lignes||[]).map(function(l){ return l.sn||[]; })),dims=(e.colis||[]).filter(function(c){ return c.dims; }).map(function(c){ return c.dims.join(' × ')+' cm'; });
   var tr=e.transport,bo=e.bord,f=e.facture,rem=e.remiseLe||_expEtape(bc,'sortie_usine')||'',recu=_expEtape(bc,'receptionne')||'',liv=_expEtape(bc,'livre_client')||'',nj=_expJours(bc.date,e.pretLe),st=function(c,t,s){ return '<div class="'+c+'"><b>'+t+'</b><span>'+s+'</span></div>'; },ap=neuf?_expPhaseAPoser(bc,e):[],partiel=_expReste(bc,_expListe(bc).filter(function(y){ return y.cle!==e.cle; }).concat([e]))>0,aud=function(v){ return '<span data-money>'+_expAUD(v)+' AUD</span>'; };
-  return '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:4px 0 0"><h3 style="margin:0;font-size:18px">PO '+esc(bc.num)+'</h3><span class="ex-s">'+[esc(_expClient(bc)),bc.linkBCclient?esc(_bcLib(bc.linkBCclient)):'',bc.linkFacture?'facture '+esc(bc.linkFacture):''].filter(Boolean).join(' · ')+'</span><span style="flex:1"></span>'+(neuf?'<button class="btn btn-ghost btn-sm" onclick="expFermer()">Annuler</button><button class="btn btn-teal btn-sm" id="expOk'+i+'" onclick="expEnregistrer('+i+')">Enregistrer et classer</button>':'<button class="btn btn-ghost btn-sm" onclick="expFermer()">Retour</button>')+'</div>'+
+  return '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:4px 0 0"><h3 style="margin:0;font-size:18px">PO '+esc(bc.num)+'</h3><span class="ex-s">'+[esc(_expClient(bc)),bc.linkBCclient?esc(_bcLib(bc.linkBCclient)):'',bc.linkFacture?'facture '+esc(bc.linkFacture):''].filter(Boolean).join(' · ')+'</span><span style="flex:1"></span>'+(neuf?'<button class="btn btn-ghost btn-sm" onclick="expFermer()">Annuler</button><button class="btn btn-teal btn-sm" id="expOk'+i+'" onclick="expEnregistrer('+i+')">Enregistrer et classer</button>':'<button class="btn btn-ghost btn-sm" onclick="expFermer()">Retour</button><button class="btn btn-ghost btn-sm" id="expRel" onclick="expRelire(\''+bc.id+'\',\''+esc(e.cle)+'\')">Relire les documents</button><button class="btn btn-ghost btn-sm" style="color:var(--red)" onclick="expSupprimer(\''+bc.id+'\',\''+esc(e.cle)+'\')">Supprimer</button>')+'</div>'+
     '<div class="ex-c ex-m"><div class="ex-st">'+st('ok','PO envoyé',fD(bc.date))+st(e.pretLe?'ok':'now','Prête à Bayswater',e.pretLe?fD(e.pretLe)+(nj>0?' · '+nj+' jours':''):'—')+st(rem||tr?'ok':'now','Remise à KALGIN',rem?fD(rem):tr?'confirmée':'à confirmer')+st(recu?'ok':rem||tr?'now':'','Réception Nouméa',recu?fD(recu):tr&&tr.arrivee?(tr.arrivee<td()?'prévue le '+fD(tr.arrivee)+', à confirmer':'prévue le '+fD(tr.arrivee)):'ACT')+st(liv||bc.status==='Livré'?'ok':'','Livraison client',liv?fD(liv):bc.status==='Livré'?'livrée':_expLivraison(bc))+'</div></div>'+
     (neuf&&(EXP.groupes[i].lots||[]).length?EXP.groupes[i].lots.map(function(l){ return '<div class="ex-c ex-m ex-ec"><b>Rattachement à vérifier</b><div class="ex-s" style="margin:4px 0 10px">'+_expLotTexte(l)+'. Ces documents ne portent pas le n° de PO : confirmez la commande.</div>'+_expSelect(l)+'</div>'; }).join(''):'')+
-    '<div class="ex-g"><div><div class="ex-c"><h4>Lu dans les documents</h4><dl>'+dl('N° de commande Emerson',esc(e.so))+dl('N° d’expédition',esc(e.id))+dl('N° de suivi du transport',esc(e.suivi))+dl('Nombre de '+_expNom(e).replace(/s?$/,'s'),_expNbArt(e)||'')+(e.lignes||[]).map(function(l){ return dl(e.lignes.length>1?'Référence × '+l.qte:'Référence',esc(l.ref)); }).join('')+dl('N° de série',sn.map(esc).join('<br>'))+dl('Colis',_expColis(e)?_expColis(e)+(dims.length?' · '+dims.join('<br>'):''):'')+dl('Poids brut'+(e.net?' / net':''),_expKg(e)?_expFr(_expKg(e))+' kg'+(e.net?' / '+_expFr(e.net)+' kg':''):'')+dl('Volume',e.vol?'<span class="no-pm-blur">'+e.vol.toLocaleString('fr-FR',{maximumFractionDigits:4})+' m³</span>':'')+dl('Origine',esc((e.lignes||[]).map(function(l){ return l.orig; }).filter(function(v,k,a){ return v&&a.indexOf(v)===k; }).join(', ')))+dl('Mise à disposition par',esc(e.par))+dl('Conditions',esc([e.inco,f&&f.termes].filter(Boolean).join(' · ')))+'</dl></div>'+(tr||bo?'<div class="ex-c ex-m"><h4>Transport vers Nouméa</h4><dl>'+(tr?dl('Vol',esc([tr.vol,tr.cie].filter(Boolean).join(' · ')))+dl('Départ de Sydney',fD(tr.depart))+dl('Arrivée prévue à Nouméa',fD(tr.arrivee))+dl('Lettre de transport (MAWB)',esc(tr.lta))+dl('Réservation KALGIN',esc(tr.num))+dl('Poids taxable',tr.taxable?_expFr(tr.taxable)+' kg':'')+dl('Confirmé par',esc(tr.par)+(tr.date?' le '+fD(tr.date):'')):'')+(bo?dl('Bordereau d’enlèvement',esc(bo.num)+(bo.date?' du '+fD(bo.date):'')):'')+'</dl>'+(neuf?'':'<div style="margin-top:12px"><button class="btn btn-ghost btn-sm" onclick="expDetacher(\''+bc.id+'\',\''+esc(e.cle)+'\')">Détacher ce transport</button></div>')+'</div>':'')+'</div>'+
+    '<div class="ex-g"><div><div class="ex-c"><h4>Lu dans les documents</h4><dl>'+dl('N° de commande Emerson',esc(e.so))+dl('N° d’expédition',esc(e.id))+dl('N° de suivi du transport',esc(e.suivi))+dl('Nombre de '+_expNom(e).replace(/s?$/,'s'),_expNbArt(e)||'')+(e.lignes||[]).map(function(l){ return dl(e.lignes.length>1?'Référence × '+l.qte:'Référence',esc(l.ref)+(l.comp||[]).map(function(c){ return '<div class="ex-s">avec '+esc(c.ref)+(c.sn&&c.sn.length?' · n° '+c.sn.map(esc).join(', '):'')+'</div>'; }).join('')); }).join('')+dl('N° de série',sn.map(esc).join('<br>'))+dl('Colis',_expColis(e)?_expColis(e)+(dims.length?' · '+dims.join('<br>'):''):'')+dl('Poids brut'+(e.net?' / net':''),_expKg(e)?_expFr(_expKg(e))+' kg'+(e.net?' / '+_expFr(e.net)+' kg':''):'')+dl('Volume',e.vol?'<span class="no-pm-blur">'+e.vol.toLocaleString('fr-FR',{maximumFractionDigits:4})+' m³</span>':'')+dl('Origine',esc((e.lignes||[]).map(function(l){ return l.orig; }).filter(function(v,k,a){ return v&&a.indexOf(v)===k; }).join(', ')))+dl('Mise à disposition par',esc(e.par))+dl('Conditions',esc([e.inco,f&&f.termes].filter(Boolean).join(' · ')))+'</dl></div>'+(tr||bo?'<div class="ex-c ex-m"><h4>Transport vers Nouméa</h4><dl>'+(tr?dl('Vol',esc([tr.vol,tr.cie].filter(Boolean).join(' · ')))+dl('Départ de Sydney',fD(tr.depart))+dl('Arrivée prévue à Nouméa',fD(tr.arrivee))+dl('Lettre de transport (MAWB)',esc(tr.lta))+dl('Réservation KALGIN',esc(tr.num))+dl('Poids taxable',tr.taxable?_expFr(tr.taxable)+' kg':'')+dl('Confirmé par',esc(tr.par)+(tr.date?' le '+fD(tr.date):'')):'')+(bo?dl('Bordereau d’enlèvement',esc(bo.num)+(bo.date?' du '+fD(bo.date):'')):'')+'</dl>'+(neuf?'':'<div style="margin-top:12px"><button class="btn btn-ghost btn-sm" onclick="expDetacher(\''+bc.id+'\',\''+esc(e.cle)+'\')">Détacher ce transport</button></div>')+'</div>':'')+'</div>'+
     '<div><div class="ex-c'+(f&&!x.paye?' ex-ec':'')+'"><h4>Paiement Emerson</h4>'+(f&&f.date?'<div class="ex-s">Facture commerciale '+esc(f.num)+' du '+fD(f.date)+'</div><div class="ex-v">'+aud(f.montant)+' le '+fD(x.ec)+'</div><div class="ex-s">Date de facture + '+f.jours+' jours'+(f.termes?' ('+esc(f.termes)+')':'')+'</div>'+(x.paye?'<div style="margin-top:8px">'+_expBadge('v','payée'+(e.payeLe||bc.paidEmersonDate?' le '+fD(e.payeLe||bc.paidEmersonDate):''))+'</div>':neuf?'':'<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><input type="date" class="form-input" id="expPayeLe" max="'+td()+'" style="width:150px"><button class="btn btn-ghost btn-sm" onclick="expPayer(\''+bc.id+'\',\''+esc(e.cle)+'\')">Marquer payée</button></div>'):'<div class="ex-v" style="font-size:17px">Échéance non lancée</div><div class="ex-s">Elle partira de la date de la facture commerciale d’Emerson, à déposer dès réception.</div>')+'</div>'+
     '<div class="ex-c ex-m"><h4>Contrôle avec le PO</h4><ul>'+_expControles(bc,e).map(function(c){ return '<li class="'+(c[0]?'':'w')+'">'+esc(c[1])+'</li>'; }).join('')+'</ul></div></div></div>'+
     '<div class="ex-c ex-m"><h4>'+(neuf?'Sera classé avec le PO':'Classé avec le PO')+'</h4><div style="display:flex;gap:8px;flex-wrap:wrap">'+Object.keys(EXP_TYPES).map(function(k){ var d=e.docs[k]; return !d?'<span class="ex-f" style="opacity:.55">'+EXP_TYPES[k]+' : manquant</span>':d.chemin&&!(neuf&&EXP.groupes[i].fichiers[k])?'<button class="ex-f" onclick="expOuvrirDoc(\''+bc.id+'\',\''+esc(e.cle)+'\',\''+k+'\')">'+EXP_TYPES[k]+' · ouvrir</button>':'<span class="ex-f">'+EXP_TYPES[k]+(neuf&&EXP.groupes[i].fichiers[k]?(EXP.groupes[i].avant&&EXP.groupes[i].avant.docs[k]?' · remplace le précédent':' · nouveau'):' · non archivé')+'</span>'; }).join('')+'</div>'+
@@ -49833,6 +49851,25 @@ function expDetacher(id,cle){
   delete e.transport; delete e.bord; delete e.docs.vol; delete e.docs.bord;
   if(!Object.keys(e.docs).length){ bc.expeditions=_expListe(bc).filter(function(x){ return x.cle!==cle; }); EXP.ouvert=null; }
   saveDB(); renderExpeditions(); try{ rDash(); }catch(x){}
+}
+// Retire l'expédition du PO. Le PO reste, les fichiers restent en stockage.
+function expSupprimer(id,cle){
+  var bc=DB.bcs.find(function(x){ return String(x.id)===String(id); }),e=bc&&_expListe(bc).find(function(x){ return x.cle===cle; }); if(!e) return;
+  if(!confirm('Supprimer cette expédition du PO '+bc.num+' ?\n\n'+Object.keys(e.docs||{}).length+' document(s) ne seront plus classés avec ce PO'+(e.facture?(_expPayee(bc,e)?', et le paiement noté sera perdu':', et l’échéance du '+fD(_expEcheance(e))+' disparaîtra'):'')+'.\nLe PO, le devis et son étape ne changent pas.')) return;
+  bc.expeditions=_expListe(bc).filter(function(x){ return x.cle!==cle; }); EXP.ouvert=null;
+  saveDB(); renderExpeditions(); try{ rDash(); }catch(x){}
+}
+// Relit les documents déjà classés. Rien n'est écrit avant « Enregistrer et classer ».
+async function expRelire(id,cle){
+  var bc=DB.bcs.find(function(x){ return String(x.id)===String(id); }),av=bc&&_expListe(bc).find(function(x){ return x.cle===cle; }),b=document.getElementById('expRel'); if(!av||!b||b.disabled) return;
+  b.disabled=true; b.textContent='Lecture…';
+  try{
+    var K=['packing','proforma','commerciale','kalgin','vol','bord'].filter(function(k){ return av.docs[k]&&av.docs[k].chemin; }); if(!K.length) throw new Error('aucun document en stockage');
+    var lus=await Promise.all(K.map(async function(k){ var o=await _expLireFichier(new File([await _expTelecharger(av.docs[k].chemin)],av.docs[k].nom)); if(o.err||!o.doc||o.doc.type!==k) throw new Error(EXP_TYPES[k]+' : '+(o.err||'document non reconnu')); return o; }));
+    var e=JSON.parse(JSON.stringify(av)); if(lus.some(function(o){ return o.doc.lignes.length; })){ e.lignes=[]; e._sn={}; }
+    lus.forEach(function(o,i){ _expFusion(e,o); e.docs[K[i]]=JSON.parse(JSON.stringify(av.docs[K[i]])); });
+    EXP.lus=[]; EXP.lots=[]; EXP.choix={}; EXP.erreurs=[]; EXP.ouvert=null; EXP.groupes=[{bc:bc,cle:cle,neuf:false,avant:av,fichiers:{},e:e}]; renderExpeditions();
+  }catch(err){ b.disabled=false; b.textContent='Relire les documents'; alert('Relecture impossible, rien n’a changé.\n'+(err&&err.message||err)); }
 }
 async function _expTelecharger(ch){ var r=await _expStock().download(ch); if(!r||r.error||!r.data) throw new Error('lecture impossible'+(r&&r.error?' : '+(r.error.message||r.error):'')); return r.data; }
 async function expOuvrirDoc(id,cle,k){
