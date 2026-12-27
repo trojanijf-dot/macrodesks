@@ -603,7 +603,7 @@ function closeClaudeDrawer(){ var m=document.getElementById('clDrawer'); if(m)m.
 /* ---- STOCK DETAIL ---- */
 function metriques(k){const s=STOCKS[k],t=tresorerie(k),a=cours1an(s);
  document.getElementById('dKv').innerHTML=[['Opportunity Score','<b style="color:'+(s.score>=80?'var(--green)':'var(--blue)')+'">'+s.score+'/100</b>'],['Statut',s.status],['Nombre d\'actions',nbActions(s)],['Trésorerie','<span class="'+t.cls+'">'+t.txt+'</span><small>'+t.det+'</small>'],['Momentum',s.mom+'<small>dernière séance : variation, ou volume comparé à la normale (RVOL)</small>'],['Cours 1 an',a?pctTxt(a.pct)+(a.entier?'':'<small>depuis la cotation, moins d\'un an</small>'):'—'],['Dépôts d\'initiés',s.ins+' / 4<small>sur 90 jours ; achats, ventes et attributions confondus</small>'],['Catalyseur',s.cat]].map(r=>'<div class="r"><span class="k">'+r[0]+'</span><span class="v">'+r[1]+'</span></div>').join('');}
-function openStock(k){CUR=k;const s=STOCKS[k];document.getElementById('detail').hidden=false;
+function openStock(k,surPlace){CUR=k;const s=STOCKS[k];document.getElementById('detail').hidden=false;
  document.getElementById('dTk').textContent=k;
  document.getElementById('dTheme').className='tag '+s.tag;document.getElementById('dTheme').textContent=s.theme;
  document.getElementById('dNm').textContent=s.name;
@@ -615,7 +615,7 @@ function openStock(k){CUR=k;const s=STOCKS[k];document.getElementById('detail').
  renderValPill(k);
  buildStockCharts();
  document.querySelectorAll('#oppBody tr').forEach(tr=>tr.classList.toggle('sel',tr.dataset.k===k));
- document.getElementById('detail').scrollIntoView({behavior:'smooth',block:'nearest'});
+ if(!surPlace)document.getElementById('detail').scrollIntoView({behavior:'smooth',block:'nearest'});
 }
 /* ---- pare-feu Validateur : deeplink + pastille du verdict connu ---- */
 function validerTicker(){ if(!CUR)return; location.href='validateur.html?tk='+encodeURIComponent(CUR); }
@@ -876,7 +876,7 @@ function applyData(D){
  if(D.ipoLockup)renderIpo(D.ipoLockup);
  const badge=document.querySelector('.hero .badge');if(badge)badge.innerHTML='<i class="ti ti-broadcast" style="font-size:11px"></i>v2 · LIVE JSON'+(D.generatedAt?' · '+new Date(D.generatedAt).toLocaleDateString('fr-FR'):'');
  FILTER='all';RUNDATE=(D.generatedAt||'').slice(0,10)||new Date().toISOString().slice(0,10);LASTGEN=D.generatedAt||'';trackMomentum();trackEvit();renderTop();renderLegend();renderDonut();renderTable();updateFresh();renderWait();
- openStock(Object.keys(STOCKS)[0]);}
+ openStock(Object.keys(STOCKS)[0],true);} /* au chargement : le graphique se remplit sans que la page descende */
 async function loadReal(){try{const r=await fetch('data/smallcap.json',{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);const D=await r.json();applyData(D);console.info('[smallcap] data/smallcap.json chargé ('+Object.keys(D.stocks||{}).length+' titres)');}catch(e){console.warn('[smallcap] data/smallcap.json indisponible :',e.message);if(!LASTGEN){VIDE='Fichier de données non chargé : rien à afficher. Réessaie avec « Refresh ».';const b=document.querySelector('.hero .badge');if(b)b.textContent='données non chargées';renderIpo([]);renderTable();}}}
 
 renderDonut();
