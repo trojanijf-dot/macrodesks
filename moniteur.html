@@ -15,6 +15,7 @@
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:var(--bg);color:var(--text);font-family:var(--font);font-size:13px;padding:22px 24px 70px;max-width:1080px;margin:0 auto}
 .topnav{display:flex;gap:4px;margin-bottom:16px;border-bottom:.5px solid var(--border)}
+@media(max-width:900px){.topnav{overflow-x:auto;overflow-y:hidden;scrollbar-width:none}.topnav a{white-space:nowrap;flex:none}}
 .topnav a{font-family:var(--mono);font-size:11px;color:var(--muted);text-decoration:none;padding:9px 15px;border-bottom:2px solid transparent;display:inline-flex;align-items:center;gap:6px;transition:.12s;margin-bottom:-.5px}
 .topnav a:hover{color:var(--text)}.topnav a.active{color:var(--blue);border-bottom-color:var(--blue)}
 .head{display:flex;align-items:center;gap:11px;margin-bottom:3px}
@@ -81,14 +82,14 @@ body{background:var(--bg);color:var(--text);font-family:var(--font);font-size:13
 .vbadge.tres{background:rgba(93,202,165,.14);color:var(--green)}.vbadge.pot{background:rgba(239,159,39,.13);color:var(--amber)}.vbadge.evit{background:rgba(240,149,149,.13);color:var(--red)}.vbadge.none{background:var(--bg4);color:var(--muted-soft)}.vbadge.old{background:rgba(136,170,224,.12);color:var(--blue)}
 </style></head><body>
 <nav class="topnav"><a href="smallcap.html"><i class="ti ti-radar-2"></i>Radar</a><a href="decouvertes.html"><i class="ti ti-search"></i>Découvertes</a><a href="moniteur.html" class="active"><i class="ti ti-shield-half"></i>Moniteur</a><a href="validateur.html"><i class="ti ti-checkup-list"></i>Validateur</a><a href="portfolio.html"><i class="ti ti-briefcase"></i>Portfolio</a><a href="patrimoine.html"><i class="ti ti-droplet"></i>Patrimoine</a><a href="shadow.html"><i class="ti ti-flask"></i>Shadow</a><a href="smallcap_guide.html"><i class="ti ti-book"></i>Guide</a></nav>
-<div class="head"><span class="logo">M</span><h1>Moniteur de position <span style="color:var(--muted-soft);font-weight:600;font-size:14px">— signaux de sortie</span></h1><button class="editbtn" onclick="openEditor()"><i class="ti ti-pencil"></i> Mes positions</button><span class="badge" id="badge" style="margin-left:10px"><i class="ti ti-flask" style="font-size:11px"></i>DEMO</span></div>
+<div class="head"><span class="logo">M</span><h1>Moniteur de position <span style="color:var(--muted-soft);font-weight:600;font-size:14px">— signaux de sortie</span></h1><button class="editbtn" onclick="openEditor()"><i class="ti ti-pencil"></i> Mes positions</button><span class="badge" id="badge" style="margin-left:10px">chargement…</span></div>
 <div class="sub">Le robot surveille tes positions : <b style="color:var(--text)">424B5 · Form 4 · lock-up · RVOL ↓ · stop/cible</b> → te dit <b style="color:var(--text)">quand sortir</b>. Savoir sortir = pérennité.</div>
 
 <div class="kpi" id="kpi"></div>
 <div class="feed" id="feed"></div>
 
 <div class="note"><b>D'où viennent les signaux :</b> 424B5 / Form 4 / 13F → <b>EDGAR</b>. RVOL & prix → <b>Yahoo</b>. Lock-up → <b>IPO + 180j</b>. Stop / Cible → tes niveaux. → calculés par le node <b>SmallCap Positions Monitor</b> → <code>data/positions.json</code>.</div>
-<div class="foot" id="foot">DEMO inline · positions & signaux simulés</div>
+<div class="foot" id="foot"></div>
 
 <!-- éditeur Mes positions -->
 <div class="pos-overlay" id="pos-overlay">
@@ -118,16 +119,10 @@ body{background:var(--bg);color:var(--text);font-family:var(--font);font-size:13
 
 <script>
 const VLABEL={sortir:['SORTIR','v-sortir'],trim:['ALLÉGER','v-trim'],hold:['CONSERVER','v-hold']};
-const DEMO={generatedAt:'2026-06-05',positions:[
- {tk:'AVTX',nm:'Avalo · Biotech',entry:1.10,now:0.80,r:-1.0,sigs:[['s-red','ti-arrow-down','Stop -25% touché'],['s-red','ti-file-dollar','424B5 dilution']],verdict:'sortir',why:'Stop déclenché + dilution → coupe.'},
- {tk:'OKLO',nm:'Oklo · Énergie',entry:52.00,now:46.30,r:-0.5,sigs:[['s-red','ti-file-dollar','424B5 dilution'],['s-red','ti-user-x','Form 4 vente initiés']],verdict:'sortir',why:'Thèse cassée : dilution + initiés qui vendent.'},
- {tk:'GENB',nm:'Generate Bio · Biotech',entry:13.00,now:18.40,r:2.1,sigs:[['s-amb','ti-lock-open','Lock-up J-12'],['s-amb','ti-trending-up','+42% atteint']],verdict:'trim',why:'Encaisse avant la pression vendeuse du lock-up.'},
- {tk:'USAR',nm:'USA Rare Earth · Métaux',entry:9.20,now:14.10,r:2.7,sigs:[['s-amb','ti-activity','RVOL ↓ 0.9×'],['s-amb','ti-flame','Parabole']],verdict:'trim',why:'Le carburant (RVOL) retombe → prends une partie dans la force.'},
- {tk:'RCAT',nm:'Red Cat · Défense',entry:7.80,now:9.05,r:0.8,sigs:[['s-ok','ti-check','Thèse intacte · RVOL ok']],verdict:'hold',why:'Aucun signal négatif, momentum sain → laisse courir (trailing stop).'},
-]};
-let DATA=DEMO;
+let DATA={positions:[]},CHARGE=false,VIDE='Chargement…'; /* rien avant le chargement de data/positions.json : aucune position d'exemple */
 function pct(p){return ((p.now-p.entry)/p.entry*100);}
 function apply(){const P=DATA.positions||[];
+ if(!CHARGE){document.getElementById('feed').innerHTML='<div class="nm" style="color:var(--muted-soft);padding:14px">'+VIDE+'</div>';return;}
  document.getElementById('kpi').innerHTML=`
   <div class="c"><div class="k">Positions</div><div class="v">${P.length}</div></div>
   <div class="c"><div class="k">À sortir</div><div class="v down">${P.filter(p=>p.verdict==='sortir').length}</div></div>
@@ -143,7 +138,7 @@ function apply(){const P=DATA.positions||[];
   </div>`;}).join('') || '<div class="nm" style="color:var(--muted-soft);padding:14px">Aucune position réelle suivie (canal vivant — fichier régénéré 2×/j). Ajoute une position via l\'éditeur ✏️ de cette page.</div>';
 }
 apply();
-(async()=>{try{const r=await fetch('data/positions.json',{cache:'no-store'});if(!r.ok)throw 0;const j=await r.json();if(j&&j.positions){DATA=j;document.getElementById('badge').innerHTML='<i class="ti ti-broadcast" style="font-size:11px"></i>LIVE JSON · '+String(j.generatedAt||'').slice(0,10);document.getElementById('foot').textContent='data/positions.json chargé · '+j.positions.length+' positions';apply();}}catch(e){console.warn('positions.json indisponible → DEMO (normal en file://)');}})();
+(async()=>{try{const r=await fetch('data/positions.json',{cache:'no-store'});if(!r.ok)throw 0;const j=await r.json();if(j&&j.positions){DATA=j;CHARGE=true;document.getElementById('badge').innerHTML='<i class="ti ti-broadcast" style="font-size:11px"></i>LIVE JSON · '+String(j.generatedAt||'').slice(0,10);document.getElementById('foot').textContent='data/positions.json chargé · '+j.positions.length+' positions';apply();}}catch(e){console.warn('positions.json indisponible');if(!CHARGE){VIDE='Fichier de données non chargé : rien à afficher.';document.getElementById('badge').textContent='données non chargées';apply();}}})();
 </script>
 
 <script>

@@ -15,6 +15,7 @@
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:var(--bg);color:var(--text);font-family:var(--font);font-size:13px;padding:22px 24px 70px;max-width:1180px;margin:0 auto}
 .topnav{display:flex;gap:4px;margin-bottom:16px;border-bottom:.5px solid var(--border)}
+@media(max-width:900px){.topnav{overflow-x:auto;overflow-y:hidden;scrollbar-width:none}.topnav a{white-space:nowrap;flex:none}.verdict{flex-wrap:wrap}.verdict .meter{flex:1 1 100%}}
 .topnav a{font-family:var(--mono);font-size:11px;color:var(--muted);text-decoration:none;padding:9px 15px;border-bottom:2px solid transparent;display:inline-flex;align-items:center;gap:6px;transition:.12s;margin-bottom:-.5px}
 .topnav a:hover{color:var(--text)}.topnav a.active{color:var(--blue);border-bottom-color:var(--blue)}
 .head{display:flex;align-items:center;gap:11px;margin-bottom:3px}
@@ -292,7 +293,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--font);font-size:13
 .lv-bsep{height:.5px;background:var(--border);margin:6px 0}
 .lv-enclair{background:rgba(136,170,224,.06);border:.5px solid rgba(136,170,224,.2);border-radius:8px;padding:9px 12px;margin-top:11px;font-size:11.5px;line-height:1.6;color:var(--muted)}
 .lv-enclair .lab{font-family:var(--mono);font-size:8.5px;font-weight:700;letter-spacing:.05em;color:var(--blue);display:block;margin-bottom:4px}
-.lv-enclair b{color:var(--text)}.lv-enclair .row{margin-bottom:5px}.lv-enclair .row:last-child{margin-bottom:0}
+.lv-enclair b{color:var(--text)}.lv-enclair .row{display:block;margin-bottom:5px}.lv-enclair .row:last-child{margin-bottom:0}
 .lv-key{background:rgba(239,159,39,.07);border-left:2px solid var(--amber);border-radius:0 9px 9px 0;padding:11px 13px;margin-top:13px;font-size:12.5px;line-height:1.62;color:var(--text)}
 .lv-key .lab{font-family:var(--mono);font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--amber);display:flex;align-items:center;gap:6px;margin-bottom:6px}
 .lv-key b{color:#fff}.lv-key .pos{color:var(--green);font-weight:600}.lv-key .neg{color:var(--red);font-weight:600}
@@ -940,7 +941,7 @@ function applyFeed(f){if(!f)return;var R=f.regime||{},N=f.narrative||{},W=f.fire
  setCatBadge(C.has101?C.date:null, f.catalyst_force);
  if(Array.isArray(f.catalysts))CATALYSTS=CATALYSTS.concat(f.catalysts);renderCalendar();
  renderEdgar(Array.isArray(f.filings)?f.filings:[], ($('tk').value||'').trim().toUpperCase());
- if(f.fundamentals){ ACTIVE_FUND=f.fundamentals; applyFundamentals(f.fundamentals); renderFundamentals(f.fundamentals, ($('tk').value||'').trim().toUpperCase()); renderLeverage(f.fundamentals, ($('tk').value||'').trim().toUpperCase()); renderOverhang(f.fundamentals, ($('tk').value||'').trim().toUpperCase()); renderInsiders(f.fundamentals, ($('tk').value||'').trim().toUpperCase()); }
+ if(f.fundamentals){ ACTIVE_FUND=f.fundamentals; if(ACTIVE_FUND.v!==3&&ACTIVE_FUND.overhang){delete ACTIVE_FUND.overhang.sharesChangePct;delete ACTIVE_FUND.overhang.warrants;if(!Object.keys(ACTIVE_FUND.overhang).length)delete ACTIVE_FUND.overhang;} applyFundamentals(f.fundamentals); renderFundamentals(f.fundamentals, ($('tk').value||'').trim().toUpperCase()); renderLeverage(f.fundamentals, ($('tk').value||'').trim().toUpperCase()); renderOverhang(f.fundamentals, ($('tk').value||'').trim().toUpperCase()); renderInsiders(f.fundamentals, ($('tk').value||'').trim().toUpperCase()); }
 }
 async function loadFinnhub(){
  const tk=$('tk').value.trim().toUpperCase(), key=$('key').value.trim();
@@ -1125,7 +1126,8 @@ function renderOverhang(fund,tk){
   var wq='';
   if(isN(Wr.count))wq+='<span class="ov-q amber"><b>'+Number(Wr.count).toLocaleString('fr-FR')+' M</b> warrants</span>';
   if(isN(Wr.strike))wq+='<span class="ov-q">strike <b>'+Number(Wr.strike).toLocaleString('fr-FR')+' $</b></span>';
-  if(isN(Wr.price))wq+='<span class="ov-q '+(inMoney?'red':'')+'">cours <b>'+Number(Wr.price).toLocaleString('fr-FR')+' $</b> → '+(inMoney?'dans la monnaie':'hors-monnaie')+'</span>';
+  if(isN(Wr.price)&&inMoney!=null)wq+='<span class="ov-q '+(inMoney?'red':'')+'">cours <b>'+Number(Wr.price).toLocaleString('fr-FR')+' $</b> → '+(inMoney?'dans la monnaie':'hors-monnaie')+'</span>';
+  if(Wr.au)wq+='<span class="ov-q">comptes du <b>'+fmtD(Wr.au)+'</b></span>';
   rows+='<div class="ov-row"><div class="ov-ico" style="color:var(--amber)"><i class="ti ti-ticket"></i></div>'+
    '<div><div class="ov-t">Warrants / convertibles '+srcTag(Wr.source||'opus')+'</div>'+
    '<div class="ov-s"><b>Mur latent</b> : des bons donnent le droit d\'acheter des actions à un <b>prix d\'exercice (strike)</b> fixé. « Dans la monnaie » → exercés → <span class="neg">nouvelles actions créées</span>.</div>'+
@@ -1163,7 +1165,7 @@ function renderOverhang(fund,tk){
 function renderLeverage(fund,tk){
  var c=$('leverageBlock');if(!c)return;
  var L=fund&&fund.leverage;
- if(!L){c.style.display='none';c.innerHTML='';return;}
+ if(!L||fund.v!==3){c.style.display='none';c.innerHTML='';return;}
  c.style.display='';
  var isN=function(v){return v!=null&&v!==''&&isFinite(Number(v));};
  var f1=function(v){return isN(v)?Number(v).toFixed(1):'—';};
@@ -1183,42 +1185,47 @@ function renderLeverage(fund,tk){
     '<div class="row"><b>EV/EBITDA</b> = combien d\'<b>années de moteur</b> pour rembourser le prix d\'achat. Plus c\'est bas, moins c\'est cher.</div></div></div>';
  }
  // --- R2 : 4 cartes de levier ---
+ // v3 (27/12/2026) : un chiffre introuvable dans les comptes s'affiche « — », jamais 0 ; une société bénéficiaire n'est plus décrite « en perte »
  var ndCol=isN(L.netDebt)?(Number(L.netDebt)<=0?'lv-v-green':'lv-v-amber'):'';
  var ndeCol=isN(L.netDebtEbitda)?(Number(L.netDebtEbitda)>4?'lv-v-red':Number(L.netDebtEbitda)>2.5?'lv-v-amber':'lv-v-green'):'';
  var icCol=isN(L.interestCoverage)?(Number(L.interestCoverage)<1.5?'lv-v-red':Number(L.interestCoverage)<3?'lv-v-amber':'lv-v-green'):'';
- var ndSub=(isN(L.grossDebt)&&isN(L.cash))?('dette totale '+Number(L.grossDebt).toLocaleString('fr-FR')+' − trésorerie '+Number(L.cash).toLocaleString('fr-FR')+' = <b>ce qu\'il reste à devoir, caisse vidée</b>'):'dette totale − trésorerie';
- var runV=L.runwayInfinite?'∞':(isN(L.runwayMonths)?(Number(L.runwayMonths)+' m'):'—');
+ var ndSub=(isN(L.grossDebt)&&isN(L.cash))?('dette totale '+Number(L.grossDebt).toLocaleString('fr-FR')+' − trésorerie '+Number(L.cash).toLocaleString('fr-FR')+' = <b>'+(Number(L.netDebt)<=0?'plus de caisse que de dette':'ce qu\'il reste à devoir, caisse vidée')+'</b>')
+  :isN(L.grossDebt)?'dette '+mUSD(L.grossDebt)+', mais <b>caisse introuvable</b> dans les comptes':'<b>dette introuvable ou incomplète</b> dans les comptes : à vérifier'+(isN(L.cash)?' · caisse '+mUSD(L.cash):'');
+ var ndeSub=isN(L.netDebtEbitda)?'~'+Math.round(Number(L.netDebtEbitda))+' ans de cash d\'exploitation pour effacer la dette · <b>&gt;4–5× = étranglé</b>':(isN(L.netDebt)&&Number(L.netDebt)<=0)?'sans objet : plus de caisse que de dette':(isN(L.ebitda)&&Number(L.ebitda)<=0)?'sans objet : EBITDA négatif, l\'activité ne rembourse rien':'inconnu : dette ou EBITDA introuvable dans les comptes';
+ var icNeg=isN(L.interestCoverage)&&Number(L.interestCoverage)<0;
+ var icSub=icNeg?'pas de bénéfice d\'exploitation pour payer les intérêts'+(isN(L.interest)?' ('+mUSD(L.interest)+' sur 12 mois)':''):isN(L.interestCoverage)?'le bénéfice d\'expl. paie <b>'+f1(L.interestCoverage)+' fois</b> les intérêts · <b>&lt;1,5× = danger</b>':'inconnu : intérêts ou résultat d\'exploitation introuvables dans les comptes';
+ var runV=L.runwayInfinite?'ne brûle pas':(isN(L.runwayMonths)?(Number(L.runwayMonths)>=60?'> 5 ans':Number(L.runwayMonths)+' m'):'—');
  var runCol=L.runwayInfinite?'lv-v-green':(isN(L.runwayMonths)?(Number(L.runwayMonths)>18?'lv-v-green':Number(L.runwayMonths)>=6?'lv-v-amber':'lv-v-red'):'');
- var runSub=L.runwayInfinite?'EBITDA positif → ne brûle pas de cash d\'exploitation':'cash ÷ consommation annuelle';
+ var runSub=L.runwayInfinite?'flux de trésorerie libre positif sur 12 mois':runV==='—'?'inconnu : comptes récents absents ou incomplets':'caisse et placements ÷ flux de trésorerie libre des 12 derniers mois';
  var facts='<div class="secttl" style="margin-top:6px"><i class="ti ti-scale"></i>Le levier — la dette étrangle-t-elle le cash ?</div><div class="lv-facts">'+
   '<div class="lv-fact"><span class="lv-srctag">XBRL</span><div class="k"><i class="ti ti-wallet"></i>Dette nette</div><div class="v '+ndCol+'">'+mUSD(L.netDebt)+'</div><div class="s">'+ndSub+'</div></div>'+
-  '<div class="lv-fact"><span class="lv-srctag">calc</span><div class="k"><i class="ti ti-clock-hour-4"></i>Net Debt / EBITDA</div><div class="v '+ndeCol+'">'+(isN(L.netDebtEbitda)?f1(L.netDebtEbitda)+'×':'—')+'</div><div class="s">~'+(isN(L.netDebtEbitda)?Math.round(Number(L.netDebtEbitda)):'?')+' ans de cash d\'exploitation pour effacer la dette · <b>&gt;4–5× = étranglé</b></div></div>'+
-  '<div class="lv-fact"><span class="lv-srctag">calc</span><div class="k"><i class="ti ti-heartbeat"></i>Couverture des intérêts</div><div class="v '+icCol+'">'+(isN(L.interestCoverage)?f1(L.interestCoverage)+'×':'—')+'</div><div class="s">le bénéfice d\'expl. paie <b>'+(isN(L.interestCoverage)?f1(L.interestCoverage):'?')+' fois</b> les intérêts · <b>&lt;1,5× = danger</b></div></div>'+
+  '<div class="lv-fact"><span class="lv-srctag">calc</span><div class="k"><i class="ti ti-clock-hour-4"></i>Net Debt / EBITDA</div><div class="v '+ndeCol+'">'+(isN(L.netDebtEbitda)?f1(L.netDebtEbitda)+'×':'—')+'</div><div class="s">'+ndeSub+'</div></div>'+
+  '<div class="lv-fact"><span class="lv-srctag">calc</span><div class="k"><i class="ti ti-heartbeat"></i>Couverture des intérêts</div><div class="v '+icCol+'">'+(icNeg?'non couverts':isN(L.interestCoverage)?f1(L.interestCoverage)+'×':'—')+'</div><div class="s">'+icSub+'</div></div>'+
   '<div class="lv-fact"><span class="lv-srctag">XBRL</span><div class="k"><i class="ti ti-gas-station"></i>Cash runway</div><div class="v '+runCol+'">'+runV+'</div><div class="s">'+runSub+'</div></div>'+
-  '</div><div class="lv-calc"><i class="ti ti-lock"></i><span>Extraits/calculés d\'EDGAR XBRL : LongTermDebt, CashAndCashEquivalents, InterestExpense, OperatingIncomeLoss — pas générés par l\'IA.</span></div>';
- // --- R3 : pont EBITDA → perte nette ---
+  '</div><div class="lv-calc"><i class="ti ti-lock"></i><span>Lus ou calculés dans les comptes déposés à la SEC (EDGAR XBRL), pas générés par l\'IA. « — » = introuvable dans les comptes, jamais estimé.</span></div>';
+ // --- R3 : pont EBITDA → résultat net (perte OU bénéfice) ---
  var bridge='';
- if(isN(L.ebitda)&&Number(L.ebitda)>0){
-  var eb=Number(L.ebitda),den=eb||1;
+ if(isN(L.ebitda)&&Number(L.ebitda)>0&&isN(L.netIncome)){
+  var eb=Number(L.ebitda),den=eb||1,net=Number(L.netIncome),gagne=net>=0,fr=function(v){return Math.abs(Number(v)).toLocaleString('fr-FR');};
   var pct=function(v){return Math.max(4,Math.min(100,Math.round(Math.abs(Number(v)||0)/den*100)));};
-  var sg=function(v){return (Number(v)>0?'+':'−')+Math.abs(Number(v)).toLocaleString('fr-FR');};
+  var sg=function(v){return (Number(v)>=0?'+':'−')+fr(v);};
   var rows='';
-  rows+='<div class="lv-brow"><div class="bl"><i class="ti ti-engine" style="color:var(--green)"></i><b>EBITDA</b> (moteur brut)</div><div class="lv-bar lv-bar-eb" style="width:100%">+'+eb.toLocaleString('fr-FR')+'</div><div class="lv-bamt lv-v-green">+'+eb.toLocaleString('fr-FR')+' M$</div></div>';
-  if(isN(L.interest))rows+='<div class="lv-brow"><div class="bl"><i class="ti ti-minus" style="color:var(--amber)"></i>− Intérêts de la dette</div><div class="lv-bar lv-bar-int" style="width:'+pct(L.interest)+'%">−'+Math.abs(L.interest).toLocaleString('fr-FR')+'</div><div class="lv-bamt lv-v-amber">−'+Math.abs(L.interest).toLocaleString('fr-FR')+' M$</div></div>';
-  if(isN(L.da))rows+='<div class="lv-brow"><div class="bl"><i class="ti ti-minus" style="color:var(--blue)"></i>− Amortissements (D&amp;A)</div><div class="lv-bar lv-bar-da" style="width:'+pct(L.da)+'%">−'+Math.abs(L.da).toLocaleString('fr-FR')+'</div><div class="lv-bamt lv-v-blue">−'+Math.abs(L.da).toLocaleString('fr-FR')+' M$</div></div>';
-  if(isN(L.taxOther))rows+='<div class="lv-brow"><div class="bl"><i class="ti ti-minus" style="color:var(--muted-soft)"></i>− Impôts &amp; divers</div><div class="lv-bar lv-bar-tax" style="width:'+pct(L.taxOther)+'%"></div><div class="lv-bamt" style="color:var(--muted-soft)">−'+Math.abs(L.taxOther).toLocaleString('fr-FR')+' M$</div></div>';
-  if(isN(L.netIncome))rows+='<div class="lv-bsep"></div><div class="lv-brow"><div class="bl"><i class="ti ti-flag" style="color:var(--red)"></i><b>= Perte nette</b></div><div class="lv-bar lv-bar-net" style="width:'+pct(L.netIncome)+'%">'+sg(L.netIncome)+'</div><div class="lv-bamt '+(Number(L.netIncome)<0?'lv-v-red':'lv-v-green')+'">'+sg(L.netIncome)+' M$</div></div>';
+  rows+='<div class="lv-brow"><div class="bl"><i class="ti ti-engine" style="color:var(--green)"></i><b>EBITDA</b> (moteur brut)</div><div class="lv-bar lv-bar-eb" style="width:100%">+'+fr(eb)+'</div><div class="lv-bamt lv-v-green">+'+fr(eb)+' M$</div></div>';
+  if(isN(L.interest))rows+='<div class="lv-brow"><div class="bl"><i class="ti ti-minus" style="color:var(--amber)"></i>− Intérêts de la dette</div><div class="lv-bar lv-bar-int" style="width:'+pct(L.interest)+'%">−'+fr(L.interest)+'</div><div class="lv-bamt lv-v-amber">−'+fr(L.interest)+' M$</div></div>';
+  if(isN(L.da))rows+='<div class="lv-brow"><div class="bl"><i class="ti ti-minus" style="color:var(--blue)"></i>− Amortissements (D&amp;A)</div><div class="lv-bar lv-bar-da" style="width:'+pct(L.da)+'%">−'+fr(L.da)+'</div><div class="lv-bamt lv-v-blue">−'+fr(L.da)+' M$</div></div>';
+  var reste=isN(L.taxOther)?Number(L.taxOther):null,gains=reste!=null&&reste<0;
+  if(reste!=null)rows+='<div class="lv-brow"><div class="bl"><i class="ti ti-'+(gains?'plus':'minus')+'" style="color:var(--muted-soft)"></i>'+(gains?'+ Gains &amp; divers'+(isN(L.interest)?'':' (intérêts déduits)'):'− '+(isN(L.interest)?'Impôts':'Intérêts, impôts')+' &amp; divers')+'</div><div class="lv-bar lv-bar-tax" style="width:'+pct(reste)+'%"></div><div class="lv-bamt" style="color:var(--muted-soft)">'+(gains?'+':'−')+fr(reste)+' M$</div></div>';
+  rows+='<div class="lv-bsep"></div><div class="lv-brow"><div class="bl"><i class="ti ti-flag" style="color:var(--'+(gagne?'green':'red')+')"></i><b>= '+(gagne?'Bénéfice net':'Perte nette')+'</b></div><div class="lv-bar '+(gagne?'lv-bar-eb':'lv-bar-net')+'" style="width:'+pct(net)+'%">'+sg(net)+'</div><div class="lv-bamt '+(gagne?'lv-v-green':'lv-v-red')+'">'+sg(net)+' M$</div></div>';
   // intérêts « réparables » dès qu'ils pèsent une part notable des déductions (pas un simple max binaire)
-  var _ded=(isN(L.interest)?Math.abs(L.interest):0)+(isN(L.da)?Math.abs(L.da):0)+(isN(L.taxOther)?Math.abs(L.taxOther):0);
-  var intDom=isN(L.interest)&&_ded>0&&(Math.abs(L.interest)/_ded>=0.30);
-  bridge='<div class="secttl"><i class="ti ti-arrows-split"></i>Pourquoi ça perd ? du moteur (EBITDA) au résultat net</div><div>'+rows+'</div>'+
-   '<div class="lv-enclair"><span class="lab">en clair — les deux fuites</span>'+
+  var _ded=(isN(L.interest)?Math.abs(L.interest):0)+(isN(L.da)?Math.abs(L.da):0)+(reste>0?reste:0);
+  var intDom=!gagne&&isN(L.interest)&&_ded>0&&(Math.abs(L.interest)/_ded>=0.30);
+  bridge='<div class="secttl"><i class="ti ti-arrows-split"></i>'+(gagne?'Du moteur (EBITDA) au bénéfice net':'Pourquoi ça perd ? du moteur (EBITDA) au résultat net')+'</div><div>'+rows+'</div>'+
+   '<div class="lv-enclair"><span class="lab">en clair — les sigles</span>'+
     '<div class="row"><b>Amortissements (D&amp;A)</b> = l\'usure <b>comptable</b> des machines. <b>Pas du cash qui sort</b> — une écriture.</div>'+
     '<div class="row"><b>Intérêts</b> = du <b>vrai cash</b> qui part chaque année chez les créanciers.</div></div>'+
    '<div class="lv-key"><div class="lab"><i class="ti ti-bulb"></i>Ce que ça raconte</div>'+
-    'Le moteur tourne (<span class="pos">EBITDA '+sg(eb)+'</span>)'+(isN(L.netIncome)?', mais les déductions le transforment en <span class="neg">perte de '+Math.abs(L.netIncome).toLocaleString('fr-FR')+' M$</span>':'')+'. '+
-    (intDom?'La fuite <b>la plus réparable</b>, ce sont les <b>intérêts</b> : <span class="pos">désendetter allège directement la perte</span> et rapproche du profit.':'L\'essentiel de l\'écart est de l\'<b>usure comptable (D&amp;A)</b> : structurel, à juger comme une activité capitalistique — moins « réparable » que des intérêts.')+
-    '<span class="ludic">Image : un resto plein dont la cuisine est rentable, mais les <b>traites du prêt</b> mangent la marge. Solde le prêt → il repasse dans le vert.</span></div>';
+    'Le moteur tourne (<span class="pos">EBITDA '+sg(eb)+' M$</span>)'+(gagne?' et il reste un <span class="pos">bénéfice net de '+fr(net)+' M$</span>'+(gains&&-reste>=eb?', dont l\'essentiel ne vient <b>pas de l\'activité</b> (gains &amp; divers +'+fr(reste)+' M$) : à vérifier, il peut ne pas se répéter':'')+'.'
+     :', mais les déductions le transforment en <span class="neg">perte de '+fr(net)+' M$</span>. '+(intDom?'La fuite <b>la plus réparable</b>, ce sont les <b>intérêts</b> : <span class="pos">désendetter allège directement la perte</span> et rapproche du profit.<span class="ludic">Image : un resto plein dont la cuisine est rentable, mais les <b>traites du prêt</b> mangent la marge. Solde le prêt → il repasse dans le vert.</span>':''))+'</div>';
  }
  var src=L.source?('<span class="src"><i class="ti ti-circle-check" style="font-size:10px"></i> '+iaEsc(L.source)+'</span>'):'<span class="src"><i class="ti ti-circle-check" style="font-size:10px"></i> EDGAR XBRL</span>';
  var sub=L.sub?iaEsc(L.sub):((fund.situation&&fund.situation.lossMaking)?'déficitaire':'');
@@ -1226,6 +1233,7 @@ function renderLeverage(fund,tk){
   '<div class="lv-box"><div class="lv-head"><span class="tk">'+iaEsc(tk||'—')+'</span>'+(sub?'<span class="sub">'+sub+'</span>':'')+src+'</div>'+route+facts+bridge+'</div>';
 }
 function renderFundamentals(fund,tk){var c=$('dataHealth');if(!c||!fund){return;}c.style.display='';
+ if(fund.v!==3){c.innerHTML='<div class="dh-box warn"><div class="dh-h"><span class="dh-tk">'+iaEsc(tk||'—')+'</span><span class="dh-lvl dh-lvl-warn">En attente</span></div><div class="dh-w"><i class="ti ti-alert-triangle dh-ic dh-ic-warn"></i><div><b>Comptes pas encore recalculés</b> : les anciens montants sur 12 mois et la dette étaient faux, ils ne sont plus affichés. Refaits automatiquement sous 24 à 36 h après le 27/12/2026.</div></div></div>';return;}
  var lvl=fund.level||'ok',lvlTxt=lvl==='danger'?'Danger':lvl==='warn'?'À vérifier':'OK';
  var warns=(fund.warnings||[]).map(function(w){var ic=w.sev==='stop'?'ti-ban':'ti-alert-triangle',cls=w.sev==='stop'?'dh-ic-stop':'dh-ic-warn';return '<div class="dh-w"><i class="ti '+ic+' dh-ic '+cls+'"></i><div>'+w.text+'</div></div>';}).join('');
  var sit=fund.situation||{},chips='';
@@ -1248,7 +1256,7 @@ function renderFundamentals(fund,tk){var c=$('dataHealth');if(!c||!fund){return;
  var table=rows?'<div class="fd-tbl"><div class="fd-row head"><div>Métrique</div><div>Retenu</div><div>Réconciliation</div><div style="text-align:center">Confiance</div></div>'+rows+'</div>':'';
  c.innerHTML=banner+table;
 }
-function applyFundamentals(fund){if(!fund||!fund.metrics)return;NM_FIELDS=new Set();
+function applyFundamentals(fund){if(!fund||!fund.metrics||fund.v!==3)return;NM_FIELDS=new Set();
  FD_ORDER.forEach(function(k){var m=fund.metrics[k];if(!m)return;
    if(m.nm){NM_FIELDS.add(k);var el0=$('f_'+k);if(el0)el0.value='';if(k==='pe'){NM_FIELDS.add('peg');var pg=$('f_peg');if(pg)pg.value='';}return;}
    var el=$('f_'+k);if(el&&m.retained!=null&&m.retained!=='')el.value=m.retained;
