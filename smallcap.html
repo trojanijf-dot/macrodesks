@@ -147,6 +147,8 @@ body{background:var(--bg);color:var(--text);font-family:var(--font);font-size:13
 .dlast .px{font-size:18px;font-weight:700;color:#fff}.dlast .ch{font-size:11px}
 .axlab{font-size:9px;color:var(--muted-soft);font-family:var(--mono);text-transform:uppercase;letter-spacing:.06em;margin:10px 0 2px 2px}
 .cchart{position:relative;width:100%;cursor:crosshair}
+.sans{padding:34px 10px;text-align:center;font-size:12px;color:var(--amber);cursor:default}
+.sans-cours .axlab,.sans-cours .cdivider,.sans-cours .smgrid,.sans-cours .tf-row{display:none}
 .cx-tip{position:absolute;pointer-events:none;opacity:0;transition:opacity .08s;background:var(--bg1);border:.5px solid var(--border-2);border-radius:7px;padding:5px 9px;font-family:var(--mono);font-size:11px;line-height:1.6;white-space:nowrap;z-index:6;box-shadow:0 6px 18px rgba(0,0,0,.55)}
 .cx-tip b{color:var(--text);font-weight:700;font-size:13px}.cx-tip .dt{color:var(--muted-soft);display:block;font-size:10px}
 .cx-tip.mini-tip b{font-size:11px}.cx-tip.mini-tip span{color:var(--muted-soft);margin-left:7px}
@@ -251,15 +253,15 @@ body{background:var(--bg);color:var(--text);font-family:var(--font);font-size:13
 <div class="wait-zone" id="waitZone"></div>
 
 <!-- STOCK DETAIL -->
-<div class="stitle"><i class="ti ti-chart-candle"></i>Analyse du titre <span class="s2">— graphique multi-TF + crosshair + RVOL + scénarios</span></div>
+<div class="stitle"><i class="ti ti-chart-candle"></i>Analyse du titre <span class="s2">— graphique multi-TF + crosshair + RVOL</span></div>
 <div class="detail" id="detail">
   <div class="dh"><span class="dtk" id="dTk">—</span><span class="tag" id="dTheme"></span><span class="dnm" id="dNm"></span>
     <div class="dlast"><div class="px" id="dLastPx">—</div><div class="ch up" id="dLastCh">—</div></div>
   </div>
   <div class="tf-row" id="tfRow" style="margin:12px 0 0">
-    <button class="tfb" data-tf="1D">1D</button><button class="tfb" data-tf="1M">1M</button><button class="tfb active" data-tf="1Y">1Y</button><button class="tfb" data-tf="5Y">5Y</button><button class="tfb" data-tf="All">All</button>
+    <button class="tfb" data-tf="1D">26 séances</button><button class="tfb" data-tf="1M">1M</button><button class="tfb active" data-tf="1Y">1Y</button><button class="tfb" data-tf="5Y">5Y</button><button class="tfb" data-tf="All">All</button>
   </div>
-  <div class="axlab">prix ($) — survole pour le crosshair</div>
+  <div class="axlab">prix ($) — survole pour le crosshair · dates à une séance près</div>
   <div class="cchart" id="priceChart"></div>
   <div class="axlab">RVOL (volume relatif) — synchronisé au curseur</div>
   <div class="cchart" id="volChart" style="cursor:default"></div>
@@ -292,7 +294,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--font);font-size:13
   </div>
   <div>
     <div class="stitle"><i class="ti ti-cpu"></i>Méthodologie <span class="s2">— 100% gratuit</span></div>
-    <div class="card"><div class="note" style="margin:0;border-style:solid;background:var(--bg3)"><b>Opportunity Score</b> = 0.25·Sous-éval + 0.20·Catalyseur + 0.15·Float/Squeeze + 0.15·Momentum + 0.10·Survie + 0.15·Thème, <b>× multiplicateur thématique (1.0→1.5)</b>.<br><br><b>★ = potentiel élevé</b> : score &gt; 85 + thème chaud + catalyseur frais + accumulation (insiders/13F).<br><br><b>Sources :</b> <span class="chip">EDGAR</span> S-1/8-K/424B5/Form4/13F · <span class="chip">Finnhub</span> IPO+insiders · <span class="chip">FMP free</span> screener · <span class="chip">Yahoo/Stooq</span> prix+ETF proxys · <span class="chip">GDELT</span> géopolitique.</div></div>
+    <div class="card"><div class="note" style="margin:0;border-style:solid;background:var(--bg3)"><b>Opportunity Score</b> = 0.25·Sous-éval + 0.20·Catalyseur + 0.15·Float/Squeeze + 0.15·Momentum + 0.10·Survie + 0.15·Thème, <b>× multiplicateur thématique (1.0→1.5)</b>.<br><br><b>★ = note élevée</b> : score &gt; 85 + thème chaud + catalyseur frais + accumulation (insiders/13F).<br><br><b>Sources :</b> <span class="chip">EDGAR</span> S-1/8-K/424B5/Form4/13F · <span class="chip">Finnhub</span> IPO+insiders · <span class="chip">FMP free</span> screener · <span class="chip">Yahoo/Stooq</span> prix+ETF proxys · <span class="chip">GDELT</span> géopolitique.</div></div>
   </div>
 </div>
 
@@ -341,8 +343,6 @@ let THEMES=[
  {key:'Biotech',label:'Biotech / FDA',heat:58,cand:3,color:'#a78bfa'},
 ];
 /* ---- STOCKS (DEMO — écrasé par smallcap.json si présent) ---- */
-function ser(base,trend,vol,n){var a=[],v=base;for(var i=0;i<n;i++){v=v*(1+trend+Math.sin(i*0.9+base)*vol+Math.sin(i*0.27)*vol*0.6);a.push(+v.toFixed(v<5?3:2));}return a;}
-function tfSeries(base,bias){var anc=function(a){var L=a[a.length-1]||1,f=base/L;return a.map(function(v){var x=v*f;return +x.toFixed(x<5?3:2);});};return{'1D':anc(ser(base,bias*0.002,0.012,26)),'1M':anc(ser(base*0.9,bias*0.004,0.02,30)),'1Y':anc(ser(base*0.45,bias*0.012,0.03,52)),'5Y':anc(ser(base*0.18,bias*0.02,0.05,60)),'All':anc(ser(base*0.1,bias*0.025,0.06,70))};}
 let STOCKS={
  OKLO:{name:'Oklo Inc · SMR nucléaire',theme:'Énergie',tag:'tag-cyan',score:91,star:1,status:'CONVICTION',float:'tight',cap:'—',short:'—',runway:'>24 mois',cat:'PPA datacenter (8-K Item 1.01)',ins:4,mom:'+RVOL 5×',valo:'premium',base:78,bias:1.2,
    proj:[['up','Si Énergie &gt; 95 (PPA / SMR approuvé)','+60 à +90%'],['down','Si capex IA ralentit / taux ↑','−30%']],
@@ -372,8 +372,6 @@ let STOCKS={
    proj:[['down','Offering = dilution confirmée','−50%'],['flat','Rebond technique court terme seulement']],
    feed:[['424B5','Prospectus offering déposé','il y a 4 h','—','down']]},
 };
-function vser(n,sd){var a=[];for(var i=0;i<n;i++)a.push(+(0.8+Math.abs(Math.sin(i*1.3+sd))*1.4+Math.abs(Math.sin(i*0.4))*0.8).toFixed(2));return a;}
-Object.keys(STOCKS).forEach(k=>{const s=STOCKS[k];s.series=tfSeries(s.base,s.bias);const sd=s.base*7+k.length;s.rvol={'1D':vser(26,sd),'1M':vser(30,sd+1),'1Y':vser(52,sd+2),'5Y':vser(60,sd+3),'All':vser(70,sd+4)};});
 let FILTER='all', CUR=null, TF='1Y', volHi=null, SEARCH='';
 
 /* ---- TOP BAND ---- */
@@ -513,12 +511,14 @@ function renderClaude(s){
   }
   box.innerHTML=html;
 }
+/* prix réellement connu : celui du fichier, sauf 10 pile (mis par défaut quand le prix manque), sinon le dernier cours reçu, sinon rien */
+function prixConnu(s){const a=s.series&&s.series['1M'],d=a&&a[a.length-1];return s.base>0&&s.base!==10?s.base:(d>0?d:null);}
 async function approfondir(k){
   if(!k)return;const s=STOCKS[k];if(!s)return;
   const btn=document.getElementById('clBtn');
   if(btn){btn.disabled=true;btn.innerHTML='<i class="ti ti-loader-2"></i> Analyse en cours…';}
   try{
-    const r=await fetch(CLAUDE_WEBHOOK,{method:'POST',headers:{'content-type':'application/json',[MK_AUTH_HEADER]:mdAuth()},body:JSON.stringify({ticker:k,stock:{ticker:k,name:s.name,theme:s.theme,score:s.score,status:s.status,cap:s.cap,float:s.float,runway:s.runway,mom:s.mom,valo:s.valo,cat:s.cat,ins:s.ins,base:s.base,proj:s.proj,feed:s.feed}})});
+    const r=await fetch(CLAUDE_WEBHOOK,{method:'POST',headers:{'content-type':'application/json',[MK_AUTH_HEADER]:mdAuth()},body:JSON.stringify({ticker:k,stock:{ticker:k,name:s.name,theme:s.theme,score:s.score,status:s.status,cap:s.cap,float:s.float,runway:s.runway,mom:s.mom,valo:s.valo,cat:s.cat,ins:s.ins,base:prixConnu(s),feed:s.feed}})});
     const o=await r.json();
     s.claude=o.claude;s.plan=o.plan;
     try{localStorage.setItem('claude_'+k,JSON.stringify({claude:o.claude,plan:o.plan}));}catch(e){}
@@ -653,21 +653,35 @@ function renderValPill(tk){ var el=document.getElementById('valPill'); if(!el)re
 }
 /* ===== moteur charts mix ===== */
 const CC={blue:css('--blue'),green:css('--green'),red:css('--red'),amber:css('--amber'),border:css('--border'),muted:css('--muted-soft'),faint:css('--faint')};
-const pad2=n=>(n<10?'0':'')+n;
 const MO=['Jan','Fév','Mar','Avr','Mai','Jun','Jul','Aoû','Sep','Oct','Nov','Déc'];
 const f$=v=>'$'+(v<10?v.toFixed(2):v.toFixed(0));
-function xLabels(tf){const now=new Date();
- if(tf==='1D')return['09:30','11:00','12:30','14:00','15:30','16:00'];
- if(tf==='1M'){const a=[];for(let k=5;k>=0;k--){const d=new Date(now);d.setDate(d.getDate()-k*6);a.push(pad2(d.getDate())+'/'+pad2(d.getMonth()+1));}return a;}
- if(tf==='1Y'){const a=[];for(let k=4;k>=0;k--){const d=new Date(now);d.setMonth(d.getMonth()-k*3);a.push(MO[d.getMonth()]);}return a;}
- if(tf==='5Y'){const a=[];for(let k=5;k>=0;k--)a.push(''+(now.getFullYear()-k));return a;}
- return['-6a','-4a','-2a','Now'];}
-function tipDate(tf,i,n){const now=new Date();
- if(tf==='1D'){const d=new Date(now);d.setHours(9,30,0,0);d.setMinutes(d.getMinutes()+Math.round(390*i/(n-1)));return pad2(d.getHours())+':'+pad2(d.getMinutes());}
- if(tf==='1M'){const d=new Date(now);d.setDate(d.getDate()-(n-1-i));return pad2(d.getDate())+'/'+pad2(d.getMonth()+1);}
- if(tf==='1Y'){const d=new Date(now);d.setDate(d.getDate()-7*(n-1-i));return pad2(d.getDate())+'/'+pad2(d.getMonth()+1);}
- if(tf==='5Y'){const d=new Date(now);d.setMonth(d.getMonth()-(n-1-i));return MO[d.getMonth()]+' '+d.getFullYear();}
- const d=new Date(now);d.setMonth(d.getMonth()-Math.round((n-1-i)*1.2));return MO[d.getMonth()]+' '+d.getFullYear();}
+/* ---- dates des points. Le fichier ne donne que des cours : la séance de chaque point est retrouvée avec le calendrier de New York.
+   À une séance près : il arrive que Yahoo n'ait pas encore la dernière clôture (vu les 16 et 23/12/2026), et rien dans le fichier ne le signale.
+   5Y et All commencent il y a 5 ans OU à la cotation du titre ; le fichier ne dit pas lequel, donc aucune date n'est écrite. ---- */
+const J1=864e5,isoJ=d=>d.toISOString().slice(0,10),jUTC=(a,m,j)=>new Date(Date.UTC(a,m,j));
+function feriesNY(a){
+ const nieme=(m,js,n)=>jUTC(a,m,1+(js-jUTC(a,m,1).getUTCDay()+7)%7+7*(n-1)),dernier=(m,js)=>{const d=jUTC(a,m+1,0);return new Date(+d-(d.getUTCDay()-js+7)%7*J1);};
+ const reporte=(m,j)=>{const d=jUTC(a,m,j),w=d.getUTCDay();return new Date(+d+(w===6?-J1:w===0?J1:0));}; /* samedi → vendredi, dimanche → lundi */
+ const c=Math.floor(a/100),g=a%19,h=(c-Math.floor(c/4)-Math.floor((8*c+13)/25)+19*g+15)%30,i=h-Math.floor(h/28)*(1-Math.floor(29/(h+1))*Math.floor((21-g)/11)),l=i-(a+Math.floor(a/4)+i+2-c+Math.floor(c/4))%7,m=3+Math.floor((l+40)/44),paques=jUTC(a,m-1,l+28-31*Math.floor(m/4));
+ const f=[nieme(0,1,3),nieme(1,1,3),new Date(+paques-2*J1),dernier(4,1),reporte(5,19),reporte(6,4),nieme(8,1,1),nieme(10,4,4),reporte(11,25)];
+ if(jUTC(a,0,1).getUTCDay()!==6)f.push(reporte(0,1)); /* 1er janvier un samedi : la bourse ne ferme pas le vendredi */
+ return f.map(isoJ);}
+function dernieresSeances(instant,n){
+ const p={};new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(instant).forEach(x=>{p[x.type]=+x.value;});
+ let d=jUTC(p.year,p.month-1,p.day);if(p.hour*60+p.minute<570)d=new Date(+d-J1); /* avant 9 h 30 à New York, la dernière séance est celle de la veille */
+ const o=[];while(o.length<n){const w=d.getUTCDay();if(w!==0&&w!==6&&!feriesNY(d.getUTCFullYear()).includes(isoJ(d)))o.unshift(isoJ(d));d=new Date(+d-J1);}
+ return o;}
+let SEANCES=[]; /* les 252 dernières séances au moment où le fichier a été fait */
+function datesDe(tf){const s=STOCKS[CUR],a=s&&s.series&&s.series[tf],n=a?a.length:0;if(!n||!SEANCES.length)return null;
+ if(tf==='1D'||tf==='1M')return SEANCES.slice(-n);
+ const pas=252/n; /* même calcul, même arrondi que ds() dans SmallCap Compute */
+ if(tf==='1Y'&&a[0]!==s.series['5Y'][0])return a.map((v,i)=>SEANCES[i===n-1?251:Math.floor(i*pas)]); /* même premier cours que 5Y = coté depuis moins d'un an */
+ return null;}
+const jj=d=>d.slice(8)+'/'+d.slice(5,7),jja=d=>jj(d)+'/'+d.slice(2,4);
+const nomTF=tf=>tf==='1D'?'26 séances':tf;
+function xLabels(tf){const d=datesDe(tf);if(!d)return SEANCES.length?['début',jj(SEANCES[251])]:[];
+ const q=tf==='1Y'?5:6;return Array.from({length:q},(v,i)=>{const x=d[Math.round(i/(q-1)*(d.length-1))];return tf==='1Y'?MO[x.slice(5,7)-1]:jj(x);});}
+function tipDate(tf,i){const d=datesDe(tf);return d?jja(d[i]):'date non fournie';}
 
 function priceChart(host,data,tf){
  function render(){
@@ -702,7 +716,7 @@ function priceChart(host,data,tf){
  }
  render();if(host._ro)host._ro.disconnect();host._ro=new ResizeObserver(render);host._ro.observe(host);
 }
-function drawVol(){const host=document.getElementById('volChart');if(!host||!CUR)return;const data=STOCKS[CUR].rvol[TF];
+function drawVol(){const host=document.getElementById('volChart');if(!host||!CUR||!STOCKS[CUR])return;const data=(STOCKS[CUR].rvol||{})[TF];if(!data||!data.length){host.innerHTML='';return;}
  const W=Math.max(host.clientWidth,260),H=84,padL=42,padR=12,padT=6,padB=4,pw=W-padL-padR,ph=H-padT-padB,mx=Math.max(...data,2),N=data.length,bw=pw/N*0.66;
  const X=i=>padL+(N<=1?0:i/(N-1)*pw),Y=v=>padT+(1-v/mx)*ph;let g='';
  [1,2].forEach(v=>{const yy=Y(v).toFixed(1);g+=`<line x1="${padL}" y1="${yy}" x2="${W-padR}" y2="${yy}" stroke="${CC.border}" stroke-width="0.5" ${v===2?'stroke-dasharray="2 3"':''}/>`;
@@ -720,7 +734,8 @@ function lineChart(host,cfg){
   for(let k=0;k<=3;k++){const v=mn+RG*k/3,yy=Y(v).toFixed(1);
    g+=`<line x1="${padL}" y1="${yy}" x2="${W-padR}" y2="${yy}" stroke="${CC.border}" stroke-width="0.5"/>`;
    g+=`<text x="${padL-4}" y="${yy}" fill="${CC.muted}" font-size="8" text-anchor="end" dominant-baseline="middle" font-family="JetBrains Mono">${f$(v)}</text>`;}
-  const xl=cfg.xlabels||[];xl.forEach((lab,idx)=>{const i=Math.round(idx/(xl.length-1)*(N-1)),xx=X(i).toFixed(1);
+  const xl=cfg.xlabels||[],demi=l=>l.length*2.4+2,fin=xl.length-1;let droite=-99;xl.forEach((lab,idx)=>{const i=Math.round(idx/fin*(N-1)),xx=X(i).toFixed(1);
+   if(idx<fin&&(X(i)-demi(lab)<droite||X(i)+demi(lab)>X(N-1)-demi(xl[fin])))return;droite=X(i)+demi(lab); /* panneau étroit (téléphone) : moins de dates, jamais l'une sur l'autre */
    g+=`<text x="${xx}" y="${H-4}" fill="${CC.muted}" font-size="8" text-anchor="middle" font-family="JetBrains Mono">${lab}</text>`;});
   cfg.series.forEach(s=>{const off=s.offset||0,pts=s.data.map((v,li)=>X(off+li).toFixed(1)+','+Y(v).toFixed(1)).join(' ');
    if(s.fill){g+=`<polygon points="${X(off).toFixed(1)},${(padT+ph).toFixed(1)} ${pts} ${X(off+s.data.length-1).toFixed(1)},${(padT+ph).toFixed(1)}" fill="${s.color}" opacity="0.13"/>`;}
@@ -741,23 +756,28 @@ function lineChart(host,cfg){
  }
  render();new ResizeObserver(render).observe(host);
 }
-function buildMiniGrid(){const s=STOCKS[CUR],grid=document.getElementById('smGrid');grid.innerHTML='';
- const panels=[['1D','intraday'],['1M','1 mois'],['1Y','1 an'],['5Y','5 ans'],['All','historique']];
+function buildMiniGrid(){const s=STOCKS[CUR],grid=document.getElementById('smGrid');grid.innerHTML='';if(!s.series)return;
+ const panels=[['1D',''],['1M','1 mois'],['1Y',datesDe('1Y')?'1 an':'1 an max'],['5Y','5 ans max'],['All','5 ans max']];
  panels.forEach(p=>{const tf=p[0],d=s.series[tf],col=d[d.length-1]>=d[0]?CC.green:CC.red,series=[{data:d,fill:1,color:col}];
   const chg=((d[d.length-1]-d[0])/d[0]*100);
   const el=document.createElement('div');el.className='mpanel'+(tf===TF?' active':'');el.dataset.tf=tf;
-  el.innerHTML=`<div class="mph"><div><span class="tf">${tf}</span><span class="lab">${p[1]}</span></div><span class="chg ${chg>=0?'up':'down'}">${chg>=0?'+':''}${chg.toFixed(1)}%</span></div><div class="cchart" style="cursor:inherit"></div>`;
+  el.innerHTML=`<div class="mph"><div><span class="tf">${nomTF(tf)}</span><span class="lab">${p[1]}</span></div><span class="chg ${chg>=0?'up':'down'}">${chg>=0?'+':''}${chg.toFixed(1)}%</span></div><div class="cchart" style="cursor:inherit"></div>`;
   grid.appendChild(el);
   lineChart(el.querySelector('.cchart'),{series,xlabels:xLabels(tf),h:116,tf});
   el.onclick=()=>setTF(tf);
  });}
-function setTF(tf){TF=tf;const s=STOCKS[CUR],d=s.series[tf];
+let SANS='Chargement des cours…';
+function setTF(tf){TF=tf;const s=STOCKS[CUR],d=s.series&&s.series[tf],px=document.getElementById('dLastPx'),ce=document.getElementById('dLastCh'),host=document.getElementById('priceChart');
  document.querySelectorAll('#tfRow .tfb').forEach(b=>b.classList.toggle('active',b.dataset.tf===tf));
  document.querySelectorAll('#smGrid .mpanel').forEach(m=>m.classList.toggle('active',m.dataset.tf===tf));
+ document.getElementById('detail').classList.toggle('sans-cours',!d);
+ if(!d){ /* aucun cours reçu : on l'écrit, on ne dessine rien (et l'ancien graphique ne doit plus pouvoir se redessiner) */
+  if(host._ro){host._ro.disconnect();host._ro=null;}
+  px.textContent='—';ce.textContent='';host.innerHTML='<div class="sans">'+SANS+'</div>';drawVol();return;}
  const chg=((d[d.length-1]-d[0])/d[0]*100);
- document.getElementById('dLastPx').textContent='$'+Number(d[d.length-1]).toFixed(2);
- const ce=document.getElementById('dLastCh');ce.textContent=(chg>=0?'+':'')+chg.toFixed(1)+'% sur '+tf;ce.className='ch '+(chg>=0?'up':'down');
- priceChart(document.getElementById('priceChart'),d,tf);drawVol();}
+ px.textContent='$'+Number(d[d.length-1]).toFixed(2);
+ ce.textContent=(chg>=0?'+':'')+chg.toFixed(1)+'% sur '+nomTF(tf);ce.className='ch '+(chg>=0?'up':'down');
+ priceChart(host,d,tf);drawVol();}
 function buildStockCharts(){buildMiniGrid();setTF(TF);}
 document.querySelectorAll('#tfRow .tfb').forEach(b=>b.onclick=()=>setTF(b.dataset.tf));
 new ResizeObserver(drawVol).observe(document.getElementById('volChart'));
@@ -869,15 +889,14 @@ document.addEventListener('keydown',function(e){ if(e.key==='Escape') closeUniv(
 function applyData(D){
  if(D.themes&&D.themes.length)THEMES=D.themes;
  if(D.stocks&&Object.keys(D.stocks).length)STOCKS=D.stocks;
- Object.keys(STOCKS).forEach(k=>{const s=STOCKS[k];
-  if(!s.series)s.series=tfSeries(s.base!=null?s.base:10,s.bias!=null?s.bias:0.6);
-  if(!s.rvol){const sd=(s.base!=null?s.base:10)*7+k.length;s.rvol={'1D':vser(26,sd),'1M':vser(30,sd+1),'1Y':vser(52,sd+2),'5Y':vser(60,sd+3),'All':vser(70,sd+4)};}});
+ const fait=new Date(D.generatedAt||Date.now());SEANCES=dernieresSeances(isNaN(fait)?new Date():fait,252);
+ SANS='Cours indisponibles : Yahoo n\'a rien donné pour ce titre à la dernière mise à jour.';
  if(D.kpi)renderKpi(D.kpi);
  if(D.ipoLockup)renderIpo(D.ipoLockup);
  const badge=document.querySelector('.hero .badge');if(badge)badge.innerHTML='<i class="ti ti-broadcast" style="font-size:11px"></i>v2 · LIVE JSON'+(D.generatedAt?' · '+new Date(D.generatedAt).toLocaleDateString('fr-FR'):'');
  FILTER='all';RUNDATE=(D.generatedAt||'').slice(0,10)||new Date().toISOString().slice(0,10);LASTGEN=D.generatedAt||'';trackMomentum();trackEvit();renderTop();renderLegend();renderDonut();renderTable();updateFresh();renderWait();
  openStock(Object.keys(STOCKS)[0]);}
-async function loadReal(){try{const r=await fetch('data/smallcap.json',{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);const D=await r.json();applyData(D);console.info('[smallcap] data/smallcap.json chargé ('+Object.keys(D.stocks||{}).length+' titres)');}catch(e){console.warn('[smallcap] data/smallcap.json indisponible → DEMO inline (normal en file://) :',e.message);}}
+async function loadReal(){try{const r=await fetch('data/smallcap.json',{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);const D=await r.json();applyData(D);console.info('[smallcap] data/smallcap.json chargé ('+Object.keys(D.stocks||{}).length+' titres)');}catch(e){console.warn('[smallcap] data/smallcap.json indisponible → DEMO inline (normal en file://) :',e.message);if(!LASTGEN){SANS='Fichier de données non chargé : aucun cours à montrer.';setTF(TF);}}}
 
 /* init : DEMO synchrone d'abord (rendu immédiat même en file://) */
 renderDonut();
