@@ -7780,6 +7780,7 @@ function _jrMajBadges(){
 }
 // Versions du GRC mises en ligne (onglet « Mises à jour du GRC »), la plus récente d'abord.
 var GRC_MAJ=[
+  ['2026-12-28','📊 Dashboard, « Réellement facturé » : la barre de chaque type montre le vrai taux d’encaissement (encaissé TTC sur encaissé + reste dû), avec le pourcentage et le reste dû. Aucun montant changé.'],
   ['2026-12-26','✈️ Expéditions Emerson : un transmetteur livré avec son manifold était oublié à la lecture (« reste 1 à expédier » à tort, et absent de la liste de colisage du BL). Corrigé. Nouveaux boutons « Relire les documents » et « Supprimer » dans la fiche d’une expédition.'],
   ['2026-12-26','✈️ Expéditions Emerson : la confirmation de vol KALGIN et le bordereau d’enlèvement se déposent aussi. Le vol, l’arrivée prévue à Nouméa et la lettre de transport s’affichent. Ces documents ne portent pas le n° de PO : le GRC les rattache par le n° de suivi, sinon il demande la commande.'],
   ['2026-12-26','🚚 Nouvelle section « Expéditions Emerson » : déposez le packing slip, la proforma, la facture commerciale et la fiche KALGIN. Le GRC les lit, les compare au PO, les classe, et calcule l’échéance de paiement à partir de la facture commerciale. Le packing slip se reprend en un clic dans le bon de livraison.'],
@@ -18608,11 +18609,11 @@ function _dashTypeFact(t){ t=t||'Fourniture'; return (t.indexOf('Prestation')>=0
 function _dashReel(an){
   an=String(an);
   var rep=computeAdminReport(an+'-01-01',an+'-12-31'), regl=_reglParFacture();
-  var o={an:an,n:rep.factures.length,ht:Math.round(rep.caHT||0),F:{n:0,ht:0,enc:0},P:{n:0,ht:0,enc:0},M:{n:0,ht:0,enc:0},benefF:0,caF:0,nAff:0};
-  rep.factures.forEach(function(f){ var b=o[_dashTypeFact(f.type)], L=regl[f.id]; b.n++; b.ht+=Number(f.ht)||0; if(L) b.enc+=Number(L.verse)||0; });
+  var o={an:an,n:rep.factures.length,ht:Math.round(rep.caHT||0),F:{n:0,ht:0,enc:0,du:0},P:{n:0,ht:0,enc:0,du:0},M:{n:0,ht:0,enc:0,du:0},benefF:0,caF:0,nAff:0};
+  rep.factures.forEach(function(f){ var b=o[_dashTypeFact(f.type)], L=regl[f.id]; b.n++; b.ht+=Number(f.ht)||0; if(L){ b.enc+=Number(L.verse)||0; b.du+=Math.max(0,Number(L.reste)||0); } });
   // Un avoir de l'année (HT négatif, comme dans l'Administratif) se déduit du type de sa facture.
   (rep.avoirs||[]).forEach(function(a){ var f=(DB.factures||[]).find(function(x){ return x.id===a.avoirOf; }); o[_dashTypeFact(f&&f.type)].ht+=Number(a.ht)||0; });
-  ['F','P','M'].forEach(function(k){ o[k].ht=Math.round(o[k].ht); o[k].enc=Math.round(o[k].enc); });
+  ['F','P','M'].forEach(function(k){ o[k].ht=Math.round(o[k].ht); o[k].enc=Math.round(o[k].enc); o[k].du=Math.round(o[k].du); });
   var anF=function(f){ return String(f.dateEnvoi||f.date||'').slice(0,4); };
   _rentaAffaires().forEach(function(a){
     if(a.sansFacture||a.verifier||!(a.factures||[]).length) return;
@@ -18627,12 +18628,15 @@ function _dashReelHtml(an){
   var o; try{ o=_dashReel(an); }catch(e){ return ''; }
   var pc=function(v,t){ return t>0?Math.round(v/t*100):0; }, pc1=function(v,t){ return t>0?(Math.round(v/t*1000)/10).toLocaleString('fr-FR'):'0'; };
   var carte=function(lab,ic,col,b,bas){
+    // Taux d'encaissement : TTC des deux côtés, encaissé sur (encaissé + reste dû). 100 % seulement quand tout est payé.
+    var tx=pc(b.enc,b.enc+b.du); if(b.du>0 && tx>99) tx=99;
     return '<div style="background:var(--bg3,#18212c);border:1px solid var(--border,#24303d);border-top:3px solid '+col+';border-radius:10px;padding:12px 14px">'+
       '<div class="kpi-label"><i class="ti '+ic+'"></i>'+lab+'</div>'+
       '<div data-money style="font-size:26px;font-weight:700;color:'+col+';font-variant-numeric:tabular-nums;margin:4px 0 2px">'+fNloc(b.ht)+'</div>'+
       '<div style="color:var(--muted);font-size:12px">'+b.n+' facture'+(b.n>1?'s':'')+' · '+pc(b.ht,o.ht)+' % du facturé</div>'+
-      '<div style="display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin-top:3px"><span>Encaissé TTC</span><b data-money style="color:var(--text);font-weight:600;font-variant-numeric:tabular-nums">'+fNloc(b.enc)+'</b></div>'+
-      '<div style="height:5px;border-radius:3px;background:var(--border,#24303d);margin-top:8px;overflow:hidden"><i style="display:block;height:100%;width:'+Math.min(100,pc(b.enc,b.ht))+'%;background:'+col+'"></i></div>'+
+      '<div style="display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin-top:3px"><span>Encaissé TTC · '+tx+' %</span><b data-money style="color:var(--text);font-weight:600;font-variant-numeric:tabular-nums">'+fNloc(b.enc)+'</b></div>'+
+      (b.du>0?'<div style="display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin-top:3px"><span>Reste dû TTC</span><b data-money style="color:var(--text);font-weight:600;font-variant-numeric:tabular-nums">'+fNloc(b.du)+'</b></div>':'')+
+      '<div style="height:5px;border-radius:3px;background:var(--border,#24303d);margin-top:8px;overflow:hidden"><i style="display:block;height:100%;width:'+tx+'%;background:'+col+'"></i></div>'+
       '<div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border,#24303d);font-size:12px">'+bas+'</div>'+
       '</div>';
   };
