@@ -34,6 +34,19 @@ h1 i{color:var(--cyan)}
 .stamp .warn{color:var(--amber)}
 
 /* erreur de chargement */
+/* actualiser */
+.maj{display:flex;align-items:center;gap:12px;margin:-6px 0 18px}
+.maj button{flex:none;display:inline-flex;align-items:center;gap:7px;background:var(--bg2);border:1px solid rgba(93,202,165,.35);color:var(--green);border-radius:8px;font:600 12px/1 var(--mono);padding:13px 16px;cursor:pointer}
+.maj button:hover{border-color:var(--green)}
+.maj button:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+.maj button:disabled{opacity:.65;cursor:default}
+.maj span{font:500 11.5px/1.5 var(--mono);color:var(--muted);white-space:pre-line}
+.maj.neuf span{color:var(--green)}
+.maj.muet span{color:var(--amber)}
+.maj.lit .ti-refresh{animation:majtour .8s linear infinite}
+@keyframes majtour{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.maj.lit .ti-refresh{animation:none}}
+
 #err{display:none;background:rgba(240,149,149,.08);border:1px solid rgba(240,149,149,.3);border-radius:10px;padding:14px 17px;margin-bottom:16px;color:var(--red);font-size:12.5px}
 
 /* KPIs */
@@ -117,9 +130,10 @@ tr.best td{background:rgba(93,202,165,.05)}
 .ttrack{height:13px;border-radius:8px;background:var(--bg4);margin-top:15px;position:relative}
 .ttrack .fill{height:100%;border-radius:8px;background:linear-gradient(90deg,var(--cyan),var(--green));min-width:6px}
 .ttrack .m{position:absolute;top:-4px;bottom:-4px;width:1px;background:var(--faint)}
-.ttrack .m i{position:absolute;top:20px;left:-12px;font:500 9px/1 var(--mono);color:var(--muted-soft);font-style:normal}
-.tcoeur{display:flex;align-items:center;gap:10px;margin-top:13px;font-size:11.5px;color:var(--muted-soft)}
-.tcoeur .bar2{flex:1;max-width:300px;height:5px;border-radius:3px;background:var(--bg4);overflow:hidden}
+.ttrack .m i{position:absolute;top:20px;left:-12px;font:500 9px/1 var(--mono);color:var(--muted-soft);font-style:normal;white-space:nowrap}
+.tcoeur{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;margin-top:20px;font-size:11.5px;color:var(--muted-soft)}
+.tcoeur span{white-space:nowrap}
+.tcoeur .bar2{flex:1;min-width:90px;max-width:300px;height:5px;border-radius:3px;background:var(--bg4);overflow:hidden}
 .tcoeur .bar2 i{display:block;height:100%;background:var(--green);min-width:2px}
 .tkpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;margin-top:20px}
 .tkpi{background:var(--bg3);border:1px solid var(--border);border-radius:10px;padding:12px 14px}
@@ -226,6 +240,11 @@ tr.best td{background:rgba(93,202,165,.05)}
   <div class="stamp" id="stamp">chargement…</div>
 </div>
 
+<div class="maj lit" id="maj">
+  <button type="button" id="maj-btn" title="Relit les données sans recharger la page : une saisie en cours est gardée" disabled><i class="ti ti-refresh"></i>Actualiser</button>
+  <span id="maj-txt" role="status">lecture…</span>
+</div>
+
 <div id="err"></div>
 
 <!-- ================= TRAJECTOIRE (P1) ================= -->
@@ -248,7 +267,7 @@ tr.best td{background:rgba(93,202,165,.05)}
   <div class="tcoeur">cœur seul
     <span class="bar2"><i id="traj-coeur-fill" style="width:0%"></i></span>
     <span id="traj-coeur-pct" data-num>—</span>
-    <span style="color:var(--faint)">· démarre avec le premier versement confirmé</span>
+    <span style="color:var(--muted-soft)" id="traj-coeur-note"></span>
   </div>
   <div class="tkpis" id="traj-kpis"></div>
 </div>
@@ -258,7 +277,7 @@ tr.best td{background:rgba(93,202,165,.05)}
   <p class="lead">La machine <b>rappelle</b> le 7 et <b>enregistre ta réponse</b> — elle ne vire rien.
   Les deux boutons du message Telegram (✅ Versé / 💤 Sauté) écrivent des dates dans
   <span data-num>data/patrimoine.json</span>. Un mois sauté reste visible : c'est une donnée,
-  c'est elle qui rend la trajectoire honnête.</p>
+  c'est elle qui rend la trajectoire honnête. Ton clic met une à cinq minutes à arriver ici.</p>
   <div class="tmonths" id="traj-months"></div>
   <p class="lead" id="traj-months-note" style="margin:10px 0 0"></p>
 </div>
@@ -529,7 +548,6 @@ tr.best td{background:rgba(93,202,165,.05)}
 <script>
 (function(){
   var KEY='mk_pf_journal';
-  var RAW='https://raw.githubusercontent.com/trojanijf-dot/macrodesks/main/data/robinet.json';
   var NOM={SPY:'Actions US large',IWM:'Actions US small',QQQ:'Nasdaq 100',EFA:'Actions dév. hors US',
     EEM:'Actions émergents',IEF:'UST 7-10 ans',TLT:'UST 20 ans +',LQD:'Crédit IG',HYG:'Crédit HY',
     TIP:'TIPS',GLD:'Or',PDBC:'Matières premières',VNQ:'REIT US'};
@@ -537,7 +555,7 @@ tr.best td{background:rgba(93,202,165,.05)}
     TLT:'#ef9f27',LQD:'#d4a373',HYG:'#a78bfa',TIP:'#b48ead',GLD:'#f2c94c',PDBC:'#e58e5a',
     VNQ:'#f095c0',CASH:'#46463f'};
   var TICKERS=Object.keys(NOM);
-  var DERNIER={}, EXPOSES=null;
+  var DERNIER={}, EXPOSES=null, ATTENTE=true, SIGNE=''; // ATTENTE : la premiere lecture des cours n'est pas finie
 
   function load(){ try{ var j=JSON.parse(localStorage.getItem(KEY)||'null');
     if(j&&j.v===1&&Array.isArray(j.tx))return j; }catch(e){} return {v:1,tx:[]}; }
@@ -594,14 +612,14 @@ tr.best td{background:rgba(93,202,165,.05)}
     var pl=st.deposits>0?(valL+cash-st.deposits)
       :(valL-costL)+st.realized+st.divs;
     var kp='<div class="pf-kpi"><div class="l">Valeur poche</div><div class="v">'+(prixOK?money(total):'—')
-      +'</div><div class="s">'+(prixOK?lignes.length+' ligne'+(lignes.length>1?'s':'')+' + cash':'cours indisponibles')+'</div></div>'
+      +'</div><div class="s">'+(prixOK?lignes.length+' ligne'+(lignes.length>1?'s':'')+' + cash':ATTENTE?'lecture des cours…':'cours indisponibles')+'</div></div>'
       +'<div class="pf-kpi"><div class="l">Investi (net)</div><div class="v">'+money(investi)
       +'</div><div class="s">'+(st.deposits>0?'somme des dépôts':'coût des positions')+'</div></div>'
       +(prixOK
         ?'<div class="pf-kpi"><div class="l">P&amp;L</div><div class="v '+(pl>=0?'g':'r')+'">'+money(pl)
           +'</div><div class="s '+(pl>=0?'g':'r')+'">'+(investi>0?pctf(pl/investi):'—')
           +(st.realized||st.divs?'</div><div class="s">dont réalisé '+money(st.realized)+' · div '+money(st.divs):'')+'</div></div>'
-        :'<div class="pf-kpi"><div class="l">P&amp;L</div><div class="v">—</div><div class="s">cours indisponibles</div></div>')
+        :'<div class="pf-kpi"><div class="l">P&amp;L</div><div class="v">—</div><div class="s">'+(ATTENTE?'lecture des cours…':'cours indisponibles')+'</div></div>')
       +'<div class="pf-kpi"><div class="l">Cash USD</div><div class="v'+(cash<0?' a':'')+'">'+money(cash)+'</div><div class="s">solde du journal</div></div>';
     if(EXPOSES!==null){ kp+='<div class="pf-kpi"><div class="l">Vs modèle</div><div class="v a">'
       +lignes.length+'/'+EXPOSES+'</div><div class="s">lignes détenues / exposées</div></div>'; }
@@ -647,7 +665,7 @@ tr.best td{background:rgba(93,202,165,.05)}
         +'<td style="color:var(--muted-soft)">7,7 %</td></tr>':'');
 
     var warn=document.getElementById('pf-warn'), warns=[];
-    if(!prixOK)warns.push('⚠️ cours du robinet indisponibles — valeur et P&L non calculables pour l’instant, tes saisies restent intactes');
+    if(!prixOK&&!ATTENTE)warns.push('⚠️ cours du robinet indisponibles — valeur et P&L non calculables pour l’instant, tes saisies restent intactes');
     if(cash<-0.01)warns.push('⚠️ cash négatif : il manque probablement des lignes DÉPÔT CASH — saisis tes versements pour un suivi exact');
     if(st.anom>0)warns.push('⚠️ '+st.anom+' vente'+(st.anom>1?'s':'')+' dépassant la position détenue — ignorée'+(st.anom>1?'s':'')+' dans le calcul, vérifie tes saisies');
     warn.innerHTML=warns.join('<br>');
@@ -731,7 +749,11 @@ tr.best td{background:rgba(93,202,165,.05)}
   // formulaire
   var selT=document.getElementById('pf-t');
   selT.innerHTML=TICKERS.map(function(t){ return '<option value="'+t+'">'+t+' — '+NOM[t]+'</option>'; }).join('');
-  document.getElementById('pf-d').value=todayLocal();
+  var dateAuto=todayLocal(); document.getElementById('pf-d').value=dateAuto;
+  // page restee ouverte jusqu'au lendemain : la date proposee suit, sauf date choisie ou saisie commencee
+  function dateDuJour(){ var c=document.getElementById('pf-d'), n=todayLocal();
+    var commencee=['pf-q','pf-p','pf-u'].some(function(id){ return document.getElementById(id).value!==''; });
+    if(n!==dateAuto&&c.value===dateAuto&&!commencee){ c.value=n; dateAuto=n; } }
   var selS=document.getElementById('pf-s');
   function syncForm(){ var s=selS.value, qty=(s==='BUY'||s==='SELL');
     document.getElementById('pf-fq').style.display=qty?'flex':'none';
@@ -788,12 +810,19 @@ tr.best td{background:rgba(93,202,165,.05)}
     r.readAsText(f);
   };
 
-  // cours du robinet puis rendu
-  fetch(RAW+'?t='+Date.now()).then(function(r){ return r.json(); }).then(function(j){
-    (j.lignes||[]).forEach(function(l){ if(l.sym&&l.dernier)DERNIER[l.sym]=l.dernier; });
-    if(j.etats)EXPOSES=Object.keys(j.etats).filter(function(k){ return j.etats[k]===true; }).length;
-    render();
-  }).catch(function(){ render(); });
+  // le fichier du robinet est lu plus bas, une seule fois pour toute la page (voir LECTURE)
+  window.poche={
+    cours:function(j){
+      (j.lignes||[]).forEach(function(l){ if(l.sym&&l.dernier)DERNIER[l.sym]=l.dernier; });
+      if(j.etats)EXPOSES=Object.keys(j.etats).filter(function(k){ return j.etats[k]===true; }).length;
+      ATTENTE=false; render(); },
+    // fin de lecture, reussie ou non : le journal a pu changer dans une autre fenetre.
+    // On ne redessine que s'il y a du neuf, pour ne pas perdre un texte selectionne.
+    relire:function(){ dateDuJour();
+      var s=[localStorage.getItem(KEY),JSON.stringify(DERNIER),EXPOSES,todayLocal()].join('|');
+      ATTENTE=false; if(s!==SIGNE){ SIGNE=s; render(); } }
+  };
+  render(); // le journal est dans le navigateur : il s'affiche sans attendre le reseau
 })();
 </script>
 
@@ -812,8 +841,7 @@ tr.best td{background:rgba(93,202,165,.05)}
 /* ============================================================================
    PATRIMOINE — page de lecture du robinet de tendance.
    Donnees : data/robinet.json ecrit par le workflow n8n (etat mensuel, prime,
-   historique 120 mois). GitHub Pages sert les data/*.json avec ~12 h de retard
-   -> on lit raw.githubusercontent, comme les autres pages du site.
+   historique 120 mois), lu par le bloc LECTURE en fin de script.
    ========================================================================== */
 var MD_RAW = 'https://raw.githubusercontent.com/trojanijf-dot/macrodesks/main/';
 
@@ -1016,18 +1044,6 @@ function renderEvolution(hist){
   box.innerHTML=s;
 }
 
-fetch(MD_RAW + 'data/robinet.json?t=' + Date.now())
-  .then(function(r){ if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-  .then(render)
-  .catch(function(e){
-    var b = el('err');
-    b.style.display = 'block';
-    b.innerHTML = '<b>Données injoignables</b> — ' + esc(e.message) +
-      '. La page lit <span data-num>raw.githubusercontent.com/…/data/robinet.json</span> ; ' +
-      'vérifier la connexion, puis que le workflow n8n « Robinet » a bien publié au moins un relevé.';
-    el('stamp').textContent = 'hors ligne';
-  });
-
 /* ============================================================================
    TRAJECTOIRE (P1) — lit data/patrimoine.json, ecrit par le workflow
    "Rappel & heartbeat". Fichier PUBLIC : pourcentages et dates UNIQUEMENT,
@@ -1047,18 +1063,16 @@ function dateFr(iso){
   } catch (e) { return esc(iso); }
 }
 
-function renderTrajAwait(msg){
+function renderTrajMuet(){
   el('traj-pct').textContent = '—';
-  el('traj-stamp').innerHTML = esc(msg || 'en attente du premier relevé');
+  el('traj-stamp').textContent = 'pas de réponse';
   el('traj-kpis').innerHTML =
     '<div class="tkpi"><div class="l">État</div>' +
-    '<div class="v" style="font-size:13px;color:var(--amber)">EN ATTENTE</div>' +
-    '<div class="s">le workflow « Rappel &amp; heartbeat » n\'a pas encore publié</div></div>' +
-    '<div class="tkpi"><div class="l">Premier rappel prévu</div>' +
-    '<div class="v">lun. 7 sept</div><div class="s">chaque 7 du mois · Telegram</div></div>';
+    '<div class="v" style="font-size:13px;color:var(--amber)">PAS DE RÉPONSE</div>' +
+    '<div class="s">vérifie ta connexion, puis touche « Actualiser »</div></div>';
   el('traj-months').innerHTML = '';
-  el('traj-months-note').textContent = 'La grille se remplit à partir du premier heartbeat.';
-  el('traj-plafond-lbl').textContent = '0 % du plafond';
+  el('traj-months-note').textContent = '';
+  el('traj-plafond-lbl').textContent = '—';
 }
 
 function renderTraj(t, demo){
@@ -1100,6 +1114,8 @@ function renderTraj(t, demo){
   }).join('');
   var nv = mois.filter(function(m){ return m.statut === 'verse'; }).length;
   var ns = mois.filter(function(m){ return m.statut === 'saute'; }).length;
+  el('traj-coeur-note').textContent = !nv ? '· démarre avec le premier versement confirmé'
+    : '· ' + nv + ' versement' + (nv > 1 ? 's' : '') + ' confirmé' + (nv > 1 ? 's' : '');
   el('traj-months-note').textContent = nv + ' versé(s) · ' + ns + ' sauté(s) — la série sans trou est l\'objectif, pas la perfection.';
 
   var pu = (t.plafond && t.plafond.pctUtilise != null) ? t.plafond.pctUtilise : 0;
@@ -1122,11 +1138,118 @@ if (TRAJ_DEMO) {
       { m: '2026-11', statut: 'verse' }, { m: '2026-12', statut: 'attendu' }
     ]
   }, true);
-} else {
-  fetch(MD_RAW + 'data/patrimoine.json?t=' + Date.now())
-    .then(function(r){ if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-    .then(function(t){ renderTraj(t, false); })
-    .catch(function(){ renderTrajAwait(); });
 }
+
+/* ============================================================================
+   LECTURE — a l'ouverture, au retour sur la page, et au bouton « Actualiser ».
+   La page n'est jamais rechargee : une saisie en cours doit survivre a un
+   aller-retour vers IBKR ou Telegram.
+   GitHub tient deux copies de chaque fichier. Apres un changement, raw peut
+   garder l'ancienne 5 min ; Pages suit en une minute environ, parfois bien plus
+   tard. On lit les deux et on garde la plus recente (champ maj), sans jamais
+   revenir en arriere. Les deux ignorent ?t=... (mesure le 27/12/2026), et chaque
+   valeur laisserait une copie de plus dans le telephone : on evite seulement le
+   cache du navigateur.
+   ========================================================================== */
+var AFFICHE = {};                              /* fichier -> date (ms) de la version a l'ecran */
+var PATIENCE = 12000;                          /* ms : au-dela, une copie muette est abandonnee */
+var RELECTURES = [20, 20, 20, 30, 60, 160];    /* s : 5 min 10 en tout, le temps que GitHub suive */
+var tour = 0, enCours = false, relance = 0, rang = 0, debut = 0, ouverture = true;
+
+function lireCopie(url){
+  var ctl = new AbortController(), t = setTimeout(function(){ ctl.abort(); }, PATIENCE);
+  return fetch(url, { cache: 'no-store', signal: ctl.signal }).then(function(r){
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    /* hors ligne, l'application rend sa derniere copie : l'heure de la reponse la trahit
+       (raw ne montre que son expiration, 5 min apres la reponse) */
+    var h = Date.parse(r.headers.get('date')) || Date.parse(r.headers.get('expires')) - 300000;
+    return r.json().then(function(j){
+      var m = Date.parse(j.maj);
+      if (!m) throw new Error('fichier sans date');
+      return { j: j, maj: m, heure: h, directe: h ? Math.abs(Date.now() - h) < 600000 : navigator.onLine !== false };
+    });
+  }).then(function(c){ clearTimeout(t); return c; }, function(e){ clearTimeout(t); throw e; });
+}
+
+function lireFichier(chemin, afficher, sansRaw){
+  var directe = false, gardee = 0, vues = 0, cause = null;
+  return Promise.all((sansRaw ? [chemin] : [MD_RAW + chemin, chemin]).map(function(url){
+    return lireCopie(url).then(function(c){
+      if (AFFICHE[chemin] === undefined || c.maj > AFFICHE[chemin]) { afficher(c.j); AFFICHE[chemin] = c.maj; }
+      vues++;
+      if (c.directe) directe = true; else gardee = Math.max(gardee, c.heure || 0);
+    }).catch(function(e){ cause = e; });
+  })).then(function(){ return { chemin: chemin, muet: !vues, cause: cause, horsLigne: vues > 0 && !directe, gardee: gardee }; });
+}
+
+function hm(ms){ return new Date(ms).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); }
+
+function etatMaj(classe, texte){
+  el('maj').className = 'maj' + (classe ? ' ' + classe : '');
+  el('maj-btn').disabled = classe === 'lit';
+  el('maj-txt').textContent = texte;
+}
+
+/* relecture = true : passage automatique. raw limite le nombre de lectures et sert aussi aux autres
+   pages : on ne le relit qu'au dernier passage, quand sa copie de 5 min a forcement expire. */
+function verifier(relecture){
+  if (enCours) return;
+  clearTimeout(relance);
+  var sansRaw = relecture === true && rang < RELECTURES.length;
+  var moi = ++tour, avant = JSON.stringify(AFFICHE);
+  enCours = true; debut = Date.now();
+  var lectures = [lireFichier('data/robinet.json', function(j){
+    render(j); window.poche.cours(j); el('err').style.display = 'none';
+  }, sansRaw)];
+  if (!TRAJ_DEMO) lectures.push(lireFichier('data/patrimoine.json', function(t){ renderTraj(t, false); }, sansRaw));
+  Promise.all(lectures).then(function(res){
+    if (moi !== tour) return;                  /* page quittee pendant la lecture */
+    enCours = false;
+    window.poche.relire();
+    var muets = res.filter(function(x){ return x.muet; });
+    muets.forEach(function(x){ if (AFFICHE[x.chemin] === undefined) rienAMontrer(x); });
+    var neuf = avant !== '{}' && JSON.stringify(AFFICHE) !== avant;
+    var vieux = res.filter(function(x){ return x.horsLigne; });
+    var gardee = Math.min.apply(null, vieux.map(function(x){ return x.gardee; }));
+    var reste = RELECTURES.slice(rang).reduce(function(a, b){ return a + b; }, 0);
+    var h = hm(Date.now());
+
+    if (muets.length) etatMaj('muet', 'pas de réponse à ' + h + (neuf ? ' pour une partie des données'
+      : Object.keys(AFFICHE).length < res.length ? ' · touche Actualiser pour réessayer' : ' · affichage inchangé'));
+    else if (vieux.length) etatMaj('muet', 'hors ligne' + (gardee ? ' · dernière lecture le ' +
+      new Date(gardee).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) + ' à ' + hm(gardee) : ''));
+    else if (neuf) etatMaj('neuf', 'mis à jour à ' + h);
+    else etatMaj('', 'vérifié à ' + h + (ouverture ? '' : ' · rien de neuf' +
+      (reste ? '\nrevérifie seul jusqu\'à ' + hm(Date.now() + reste * 1000) : '')));
+
+    /* rien de neuf : on relit de soi-meme, plusieurs fois, puis on s'arrete */
+    if (!neuf && rang < RELECTURES.length) relance = setTimeout(function(){ verifier(true); }, RELECTURES[rang++] * 1000);
+  }).catch(function(e){                        /* le bouton ne doit jamais rester bloque */
+    enCours = false; console.error(e); etatMaj('muet', 'erreur d\'affichage : ' + e.message);
+  });
+}
+
+function rienAMontrer(x){
+  if (x.chemin === 'data/patrimoine.json') { renderTrajMuet(); return; }
+  el('err').style.display = 'block';
+  var c = (x.cause && x.cause.message) || '';
+  el('err').innerHTML = '<b>Données injoignables</b>' + (/^(HTTP|fichier)/.test(c) ? ' (' + esc(c) + ')' : '') +
+    '. Vérifie ta connexion, puis touche « Actualiser ».';
+  el('stamp').textContent = 'pas de réponse';
+}
+
+function actualiser(){ ouverture = false; rang = 0; etatMaj('lit', 'lecture…'); verifier(); }
+/* plusieurs signaux arrivent pour un meme retour : un seul compte */
+function siAncien(){ if (document.visibilityState === 'visible' && Date.now() - debut > 5000) actualiser(); }
+
+el('maj-btn').addEventListener('click', actualiser);
+document.addEventListener('visibilitychange', function(){
+  if (document.visibilityState === 'visible') actualiser();
+  else { clearTimeout(relance); tour++; enCours = false; }   /* personne ne regarde : on ne lit plus */
+});
+window.addEventListener('pageshow', function(e){ if (e.persisted) siAncien(); });
+window.addEventListener('focus', siAncien);
+window.addEventListener('online', actualiser);
+verifier();
 </script>
 </body></html>
